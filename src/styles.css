@@ -618,6 +618,7 @@ ol {
   color: var(--ink-soft);
   font-size: 12.5px;
   font-weight: 750;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     color 0.16s ease,
@@ -2769,8 +2770,44 @@ ol {
   padding: 24px;
 }
 
+.settings-card--language,
 .settings-card--appearance {
   grid-column: 1 / -1;
+}
+
+.language-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.language-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.language-choice:hover {
+  transform: translateY(-1px);
+}
+
+.language-choice.is-active {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--primary), var(--primary-2));
+  color: var(--on-primary);
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--primary) 75%, transparent);
 }
 
 .settings-card--sync {
@@ -4725,8 +4762,11 @@ body::after {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  min-width: 0;
   font-size: 10.5px;
   font-weight: 800;
+  line-height: 1.25;
+  text-align: left;
 }
 
 .skin-choice-name svg {
@@ -5036,7 +5076,11 @@ body::after {
   }
 
   .dock-label {
-    line-height: 1;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.1;
   }
 
   .dock-add {
@@ -5109,6 +5153,7 @@ body::after {
     grid-template-columns: 1fr;
   }
 
+  .settings-card--language,
   .settings-card--appearance {
     grid-column: auto;
   }

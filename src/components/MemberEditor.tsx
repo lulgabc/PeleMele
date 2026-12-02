@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 import type { Member, MemberRole } from '../lib/types';
 import { uid } from '../lib/dates';
 import { Avatar } from './Avatar';
@@ -21,6 +22,7 @@ export function MemberEditor({
   onSave: (member: Member) => void;
   onDelete: (member: Member) => void;
 }) {
+  const { t } = useI18n();
   const [name, setName] = useState(member?.name ?? '');
   const [role, setRole] = useState<MemberRole>(member?.role ?? 'child');
   const [emoji, setEmoji] = useState(member?.emoji ?? '🐻');
@@ -29,7 +31,7 @@ export function MemberEditor({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const preview: Member = {
     id: member?.id ?? 'preview',
-    name: name || '新家人',
+    name: name || t('member.newPreview'),
     role,
     color,
     emoji,
@@ -51,8 +53,8 @@ export function MemberEditor({
     <Sheet
       open
       onClose={onClose}
-      title={member ? `编辑 ${member.name}` : '添加家庭成员'}
-      eyebrow="FAMILY"
+      title={member ? t('member.editTitle', { name: member.name }) : t('member.addTitle')}
+      eyebrow={t('member.eyebrow')}
       size="sm"
       footer={
         <div className="footer-split">
@@ -60,27 +62,27 @@ export function MemberEditor({
             canDelete ? (
               confirmDelete ? (
                 <div className="inline-confirm">
-                  <span>真的移除？</span>
+                  <span>{t('member.confirmRemove')}</span>
                   <button type="button" className="text-button text-button--danger" onClick={() => onDelete(member)}>
-                    移除
+                    {t('common.remove')}
                   </button>
                   <button type="button" className="text-button" onClick={() => setConfirmDelete(false)}>
-                    取消
+                    {t('common.cancel')}
                   </button>
                 </div>
               ) : (
                 <button type="button" className="text-button text-button--danger" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 size={15} strokeWidth={2.3} /> 移除
+                  <Trash2 size={15} strokeWidth={2.3} /> {t('common.remove')}
                 </button>
               )
             ) : (
-              <span className="hint-text">至少保留一位家长</span>
+              <span className="hint-text">{t('member.keepOneParent')}</span>
             )
           ) : (
             <span />
           )}
           <button type="button" className="button button--primary" onClick={save} disabled={!name.trim()}>
-            保存
+            {t('common.save')}
           </button>
         </div>
       }
@@ -89,24 +91,28 @@ export function MemberEditor({
         <Avatar member={preview} size="xl" labeled />
         <div>
           <strong>{preview.name}</strong>
-          <span>{role === 'parent' ? '家长' : '孩子'} · 会在日程中以这个颜色出现</span>
+          <span>
+            {t('member.previewDesc', {
+              role: role === 'parent' ? t('common.parent') : t('common.child'),
+            })}
+          </span>
         </div>
       </div>
 
       <label className="field">
-        <span className="field-label">名字</span>
+        <span className="field-label">{t('member.nameLabel')}</span>
         <input
           className="input"
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="比如：豆豆"
+          placeholder={t('member.namePlaceholder')}
           maxLength={20}
           data-autofocus
         />
       </label>
 
       <div className="field">
-        <span className="field-label">身份</span>
+        <span className="field-label">{t('member.roleLabel')}</span>
         <div className="segmented">
           {(['parent', 'child'] as const).map((value) => (
             <button
@@ -116,15 +122,15 @@ export function MemberEditor({
               onClick={() => setRole(value)}
               aria-pressed={role === value}
             >
-              {value === 'parent' ? '家长' : '孩子'}
+              {value === 'parent' ? t('common.parent') : t('common.child')}
             </button>
           ))}
         </div>
       </div>
 
       <div className="field">
-        <span className="field-label">头像</span>
-        <div className="emoji-grid" role="group" aria-label="选择头像">
+        <span className="field-label">{t('member.avatarLabel')}</span>
+        <div className="emoji-grid" role="group" aria-label={t('member.avatarAria')}>
           {EMOJIS.map((value) => (
             <button
               key={value}
@@ -141,8 +147,8 @@ export function MemberEditor({
       </div>
 
       <div className="field">
-        <span className="field-label">颜色</span>
-        <div className="color-row" role="group" aria-label="选择颜色">
+        <span className="field-label">{t('member.colorLabel')}</span>
+        <div className="color-row" role="group" aria-label={t('member.colorAria')}>
           {COLORS.map((value) => (
             <button
               key={value}
@@ -151,14 +157,14 @@ export function MemberEditor({
               style={{ background: value }}
               onClick={() => setColor(value)}
               aria-pressed={color === value}
-              aria-label={`颜色 ${value}`}
+              aria-label={t('member.colorItemAria', { color: value })}
             />
           ))}
         </div>
       </div>
 
       <label className="field">
-        <span className="field-label">生日（可选）</span>
+        <span className="field-label">{t('member.birthdayLabel')}</span>
         <input
           className="input"
           type="date"

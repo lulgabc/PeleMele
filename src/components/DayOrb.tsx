@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { startOfDay } from 'date-fns';
-import { isToday, weekdayIndex, WEEKDAY_MON } from '../lib/dates';
+import { formatMonthDay, isToday, weekdayIndex, weekdayShort } from '../lib/dates';
+import { useI18n } from '../lib/i18n';
 import type { FamilyEvent } from '../lib/types';
 import { kindMeta } from '../lib/types';
 
@@ -19,13 +20,17 @@ export function DayOrb({
   variant?: 'week' | 'month';
   onClick: () => void;
 }) {
+  const { locale, t } = useI18n();
   const today = isToday(date);
   const past = startOfDay(date).getTime() < startOfDay(new Date()).getTime();
   const hasEvents = events.length > 0;
   const futureActive = !past && !today && hasEvents;
   const kinds = [...new Set(events.map((event) => event.kind))].slice(0, 3);
   const style = { '--lift': `${(weekdayIndex(date) % 3) * 3 - 3}px` } as CSSProperties;
-  const label = `${date.getMonth() + 1}月${date.getDate()}日，${events.length} 个活动`;
+  const label = t('date.dayAria', {
+    date: formatMonthDay(date, locale),
+    count: events.length,
+  });
 
   return (
     <button
@@ -40,7 +45,7 @@ export function DayOrb({
       aria-pressed={selected}
       aria-label={label}
     >
-      <span className="day-orb-weekday">{WEEKDAY_MON[weekdayIndex(date)]}</span>
+      <span className="day-orb-weekday">{weekdayShort(weekdayIndex(date), locale)}</span>
       <span className="day-orb-date">{date.getDate()}</span>
       <span className="day-orb-dots" aria-hidden="true">
         {kinds.map((kind) => (

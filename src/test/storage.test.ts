@@ -30,4 +30,18 @@ describe('storage', () => {
     expect(normalized.skin).toBe('peach');
     expect(normalized.google.demoBusy).toBe(true);
   });
+
+  it('preserves clearedAt tombstones in google.busyMeta', () => {
+    const state = createSeedState(new Date(2026, 10, 19, 9, 0));
+    state.google.busyMeta = {
+      'm-mom': {
+        updatedAt: '2026-11-20T10:00:00.000Z',
+        rangeStart: '',
+        rangeEnd: '',
+        clearedAt: '2026-11-20T10:00:00.000Z',
+      },
+    };
+    const parsed = parseStateFile(serializeState(state));
+    expect(parsed.google.busyMeta['m-mom']?.clearedAt).toBe('2026-11-20T10:00:00.000Z');
+  });
 });

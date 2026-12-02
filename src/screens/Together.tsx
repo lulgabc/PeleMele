@@ -3,13 +3,16 @@ import { addDays, startOfDay } from 'date-fns';
 import { Check, CloudOff, Link2, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   formatDuration,
+  formatMonth,
   formatMonthDay,
   formatTime,
+  isToday,
   relativeDayLabel,
+  weekdayFull,
   weekdayIndex,
-  WEEKDAY_FULL,
   upcomingDays,
 } from '../lib/dates';
+import { useI18n } from '../lib/i18n';
 import {
   activeEvents,
   activeMembers,
@@ -25,9 +28,9 @@ import { Avatar } from '../components/Avatar';
 import { EmptyState } from '../components/Bits';
 
 const WINDOWS = [
-  { id: 'all', label: '弹性', start: 8, end: 22 },
-  { id: 'evening', label: '晚上', start: 18, end: 22 },
-  { id: 'day', label: '白天', start: 9, end: 18 },
+  { id: 'all', labelKey: 'together.preset.all', start: 8, end: 22 },
+  { id: 'evening', labelKey: 'together.preset.evening', start: 18, end: 22 },
+  { id: 'day', labelKey: 'together.preset.day', start: 9, end: 18 },
 ] as const;
 
 const DURATIONS = [60, 90, 120] as const;
@@ -35,6 +38,7 @@ const DURATIONS = [60, 90, 120] as const;
 export function TogetherScreen() {
   const { state, dispatch } = useFamily();
   const { openCreate, go, toast } = useUI();
+  const { locale, bcp47, t } = useI18n();
   const allMembers = activeMembers(state);
   const parentIds = parents(state).map((member) => member.id);
   const [selectedIds, setSelectedIds] = useState<string[]>(parentIds);
@@ -50,7 +54,8 @@ export function TogetherScreen() {
   const selected = validSelected.length > 0 ? validSelected : parentIds;
   const selectedMembers = allMembers.filter((member) => selected.includes(member.id));
   const presets = WINDOWS.find((item) => item.id === windowId) ?? WINDOWS[0];
-  const now = new Date();
+  const nowMinute = Math.floor(Date.now() / 60_000);
+  const now = useMemo(() => new Date(nowMinute * 60_000), [nowMinute]);
   const rangeStart = startOfDay(now);
   const rangeEnd = addDays(rangeStart, 6);
   const selectedKey = selected.join(',');
@@ -104,7 +109,7 @@ export function TogetherScreen() {
       date: start,
       startTime: formatTime(start),
       endTime: formatTime(end),
-      title: '合拍时光',
+      title: t('together.defaultEventTitle'),
       kind: 'outing',
       memberIds: selected,
     });
@@ -120,7 +125,7 @@ export function TogetherScreen() {
   async function refreshGoogle() {
     const clientId = resolveGoogleClientId(state.google.clientId);
     if (!clientId) {
-      toast('在设置里配置 Google OAuth Client ID 后就能登录', 'info');
+      toast(t('together.toastNeedClientId'), 'info');
       openGoogleSettings();
       return;
     }
@@ -142,9 +147,9 @@ export function TogetherScreen() {
         accountName: state.google.accountName,
         accountPicture: state.google.accountPicture,
       });
-      toast(`已同步 ${blocks.length} 段忙碌时间`);
+      toast(t('together.toastSynced', { count: blocks.length }));
     } catch (error) {
-      toast(error instanceof Error ? error.message : '同步失败，请稍后再试', 'error');
+      toast(error instanceof Error ? error.message : t('together.toastSyncFail'), 'error');
     } finally {
       setSyncing(false);
     }
@@ -154,16 +159,16 @@ export function TogetherScreen() {
     <div className="page together-page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">TOGETHER</span>
-          <h1>找到合拍的时刻</h1>
-          <p className="page-sub">把空档叠在一起，找出可以一起出发的时间。</p>
+          <span className="eyebrow">{t('together.eyebrow')}</span>
+          <h1>{t('together.title')}</h1>
+          <p className="page-sub">{t('together.sub')}</p>
         </div>
       </div>
 
       <section className="panel together-setup">
         <div className="setup-members">
-          <span className="setup-label">看谁的合拍 · {selectedMembers.length} 位</span>
-          <div className="member-toggle-row" role="group" aria-label="选择要比较的家人">
+          <span className="setup-label">{t('together.whoLabel', { count: selectedMembers.length })}</span>
+          <div className="member-toggle-row" role="group" aria-label={t('together.whoAria')}>
             {allMembers.map((member) => {
               const active = selected.includes(member.id);
               return (
@@ -184,8 +189,8 @@ export function TogetherScreen() {
         </div>
         <div className="setup-controls">
           <div className="control-group">
-            <span className="control-label">可安排的时间</span>
-            <div className="segmented" role="group" aria-label="可安排的时间段">
+            <span className="control-label">{t('together.windowLabel')}</span>
+            <div className="segmented" role="group" aria-label={t('together.windowAria')}>
               {WINDOWS.map((preset) => (
                 <button
                   key={preset.id}
@@ -194,10 +199,10 @@ export function TogetherScreen() {
                   onClick={() => setWindowId(preset.id)}
                   aria-pressed={windowId === preset.id}
                 >
-                  {preset.label}
+                  {t(preset.labelKey)}
                   <small>
                     {preset.id === 'all'
-                      ? '工作日晚上'
+                      ? t('together.preset.allSub')
                       : `${String(preset.start).padStart(2, '0')}–${String(preset.end).padStart(2, '0')}`}
                   </small>
                 </button>
@@ -205,8 +210,8 @@ export function TogetherScreen() {
             </div>
           </div>
           <div className="control-group">
-            <span className="control-label">至少留出</span>
-            <div className="segmented" role="group" aria-label="最短空闲时长">
+            <span className="control-label">{t('together.durationLabel')}</span>
+            <div className="segmented" role="group" aria-label={t('together.durationAria')}>
               {DURATIONS.map((duration) => (
                 <button
                   key={duration}
@@ -215,14 +220,14 @@ export function TogetherScreen() {
                   onClick={() => setMinDuration(duration)}
                   aria-pressed={minDuration === duration}
                 >
-                  {duration} 分钟
+                  {t('together.durationOption', { n: duration })}
                 </button>
               ))}
             </div>
           </div>
           <div className="control-legend">
-            <span><i className="legend-busy" aria-hidden="true" /> 忙碌</span>
-            <span><i className="legend-free" aria-hidden="true" /> 共同空闲</span>
+            <span><i className="legend-busy" aria-hidden="true" /> {t('together.legendBusy')}</span>
+            <span><i className="legend-free" aria-hidden="true" /> {t('together.legendFree')}</span>
           </div>
         </div>
       </section>
@@ -234,15 +239,26 @@ export function TogetherScreen() {
         <div className="google-bar-copy">
           <strong>
             {hasGoogle
-              ? `已登录 ${state.google.account ?? 'Google 账户'}${hasDemo ? ' · 其他成员使用示例' : ''}`
+              ? `${t('together.googleSignedIn', { account: state.google.account ?? t('together.googleAccountFallback') })}${
+                  hasDemo ? t('together.googleOthersDemo') : ''
+                }`
               : state.google.demoBusy
-                ? '正在使用示例忙碌数据'
-                : '还没有父母的 Google 忙碌数据'}
+                ? t('together.googleUsingDemo')
+                : t('together.googleNoData')}
           </strong>
           <span>
             {hasGoogle
-              ? `最近同步 ${state.google.lastSyncAt ? new Date(state.google.lastSyncAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '刚刚'} · 只读取忙碌/空闲，不读取事件标题`
-              : '连接 Google 后，用真实的忙碌时间寻找共同空档。示例数据只为让你先体验。'}
+              ? t('together.googleLastSync', {
+                  time: state.google.lastSyncAt
+                    ? new Date(state.google.lastSyncAt).toLocaleString(bcp47, {
+                        month: 'numeric',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : t('together.justNow'),
+                })
+              : t('together.googleDemoSub')}
           </span>
         </div>
         <div className="google-bar-actions">
@@ -257,24 +273,24 @@ export function TogetherScreen() {
               }
             >
               <span className="switch-knob" aria-hidden="true" />
-              示例
+              {t('together.demoSwitch')}
             </button>
           )}
           {hasGoogle ? (
             <button type="button" className="button button--soft button--small" onClick={refreshGoogle} disabled={syncing}>
               <RefreshCw size={15} strokeWidth={2.4} className={syncing ? 'is-spinning' : ''} />
-              {syncing ? '同步中…' : '刷新'}
+              {syncing ? t('together.syncing') : t('together.refresh')}
             </button>
           ) : (
             <button type="button" className="button button--soft button--small" onClick={openGoogleSettings}>
-              <Link2 size={15} strokeWidth={2.4} /> 连接 Google
+              <Link2 size={15} strokeWidth={2.4} /> {t('together.connectGoogle')}
             </button>
           )}
         </div>
       </div>
 
       <section className="best-section">
-        <h2 className="section-title">最值得约的时段</h2>
+        <h2 className="section-title">{t('together.bestTitle')}</h2>
         {best.length > 0 ? (
           <div className="best-grid">
             {best.map((window, index) => {
@@ -282,18 +298,20 @@ export function TogetherScreen() {
               return (
                 <article key={window.start} className={`best-card ${index === 0 ? 'is-featured' : ''}`}>
                   <div className="best-date">
-                    <span>{WEEKDAY_FULL[weekdayIndex(start)]}</span>
+                    <span>{weekdayFull(weekdayIndex(start), locale)}</span>
                     <strong>{start.getDate()}</strong>
-                    <small>{start.getMonth() + 1} 月</small>
+                    <small>{formatMonth(start, locale)}</small>
                   </div>
                   <div className="best-copy">
                     <span className="best-time">
                       {formatTime(start)} – {formatTime(new Date(window.end))}
                     </span>
-                    <span className="best-duration">{formatDuration(window.durationMin)} 的空档</span>
+                    <span className="best-duration">
+                      {t('together.bestDuration', { duration: formatDuration(window.durationMin, locale) })}
+                    </span>
                   </div>
                   <button type="button" className="button button--primary button--small" onClick={() => createFromWindow(window)}>
-                    就这个
+                    {t('together.pickThis')}
                   </button>
                 </article>
               );
@@ -301,16 +319,16 @@ export function TogetherScreen() {
           </div>
         ) : (
           <EmptyState
-            title="未来 7 天没有够长的合拍空档"
-            description="把“至少留出”调短一点，或先看看晚上和周末。"
-            actionLabel="看看 60 分钟的空档"
+            title={t('together.noBestTitle')}
+            description={t('together.noBestDesc')}
+            actionLabel={t('together.try60')}
             onAction={() => setMinDuration(60)}
           />
         )}
       </section>
 
       <section className="ribbon-section">
-        <h2 className="section-title">未来 7 天的空档</h2>
+        <h2 className="section-title">{t('together.ribbonsTitle')}</h2>
         <div className="ribbon-list">
           {days.map((day) => {
             const availability = getDayAvailability(day, {
@@ -326,15 +344,21 @@ export function TogetherScreen() {
             const freeSegments = availability.free.filter((segment) => (segment.end - segment.start) / 60_000 >= 15);
             const percent = (time: number) => ((time - availability.start) / span) * 100;
             const dayEvents = eventsForDay(state, day);
+            const dayLabel = formatMonthDay(day, locale);
             return (
               <div className="ribbon-row" key={day.toISOString()}>
-                <div className={`ribbon-day ${relativeDayLabel(day) === '今天' ? 'is-today' : ''}`}>
-                  <span>{WEEKDAY_FULL[weekdayIndex(day)]}</span>
+                <div className={`ribbon-day ${isToday(day, now) ? 'is-today' : ''}`}>
+                  <span>{weekdayFull(weekdayIndex(day), locale)}</span>
                   <strong>{day.getDate()}</strong>
-                  <small>{relativeDayLabel(day)} · {dayEvents.length} 件</small>
+                  <small>
+                    {t('together.dayEventsShort', {
+                      rel: relativeDayLabel(day, now, locale),
+                      count: dayEvents.length,
+                    })}
+                  </small>
                 </div>
                 <div className="ribbon-main">
-                  <div className="ribbon" role="img" aria-label={`${formatMonthDay(day)}的空闲分布`}>
+                  <div className="ribbon" role="img" aria-label={t('together.ribbonAria', { day: dayLabel })}>
                     <div className="ribbon-track" />
                     {availability.busy.map((block, blockIndex) => (
                       <span
@@ -344,7 +368,7 @@ export function TogetherScreen() {
                           left: `${percent(block.start)}%`,
                           width: `${Math.max(0.8, percent(block.end) - percent(block.start))}%`,
                         }}
-                        title="忙碌"
+                        title={t('together.legendBusy')}
                       />
                     ))}
                     {freeSegments.map((segment) => {
@@ -361,16 +385,19 @@ export function TogetherScreen() {
                               date: new Date(segment.start),
                               startTime: formatTime(new Date(segment.start)),
                               endTime: formatTime(new Date(segment.end)),
-                              title: '一起做点什么',
+                              title: t('together.ribbonEventTitle'),
                               kind: 'outing',
                               memberIds: selected,
                             })
                           }
-                          aria-label={`${formatMonthDay(day)} ${formatTime(new Date(segment.start))} 到 ${formatTime(
-                            new Date(segment.end),
-                          )}，共同空闲 ${formatDuration(duration)}`}
+                          aria-label={t('together.freeAria', {
+                            day: dayLabel,
+                            start: formatTime(new Date(segment.start)),
+                            end: formatTime(new Date(segment.end)),
+                            duration: formatDuration(duration, locale),
+                          })}
                         >
-                          {width > 16 && <span>{formatDuration(duration)}</span>}
+                          {width > 16 && <span>{formatDuration(duration, locale)}</span>}
                         </button>
                       );
                     })}
@@ -389,7 +416,7 @@ export function TogetherScreen() {
 
       <p className="privacy-note">
         <ShieldCheck size={15} strokeWidth={2.2} />
-        PeleMele 只读取 Google 日历的忙碌/空闲区间，不读取事件标题、地点或参与者。数据默认只存在你的设备上。
+        {t('together.privacyNote')}
       </p>
     </div>
   );

@@ -27,6 +27,11 @@ const CORS_ORIGIN = process.env.CORS_ORIGIN ?? '*';
 const MAX_BODY = 5 * 1024 * 1024;
 const ROOM_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{2,47}$/;
 const KEY_MIN = 6;
+const AUTH_WINDOW_MS = 60_000;
+const AUTH_MAX_FAILURES = Number(process.env.AUTH_MAX_FAILURES ?? 10);
+
+const roomLocks = new Map();
+const authFailures = new Map();
 
 const MIME = { 'content-type': 'application/json; charset=utf-8' };
 
@@ -46,6 +51,73 @@ function send(res, status, payload) {
 function log(method, pathname, status, note = '') {
   const stamp = new Date().toISOString();
   console.log(`${stamp} ${method} ${pathname} ${status}${note ? ` ${note}` : ''}`);
+}
+
+async function withRoomLock(room, fn) {
+  const previous = roomLocks.get(room) ?? Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(
+    () => current,
+    () => current,
+  );
+  roomLocks.set(room, tail);
+  await previous.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (roomLocks.get(room) === tail) {
+      roomLocks.delete(room);
+    }
+  }
+}
+
+function clientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress ?? 'unknown';
+}
+
+function authBucketKey(req, room) {
+  return `${clientIp(req)}:${room}`;
+}
+
+function pruneAuthFailures(now) {
+  if (authFailures.size < 256) return;
+  for (const [k, stamps] of authFailures.entries()) {
+    const recent = stamps.filter((t) => now - t < AUTH_WINDOW_MS);
+    if (recent.length === 0) authFailures.delete(k);
+    else authFailures.set(k, recent);
+  }
+}
+
+function isAuthRateLimited(bucketKey, now = Date.now()) {
+  const stamps = authFailures.get(bucketKey);
+  if (!stamps) return false;
+  const recent = stamps.filter((t) => now - t < AUTH_WINDOW_MS);
+  if (recent.length === 0) {
+    authFailures.delete(bucketKey);
+    return false;
+  }
+  authFailures.set(bucketKey, recent);
+  return recent.length >= AUTH_MAX_FAILURES;
+}
+
+function recordAuthFailure(bucketKey, now = Date.now()) {
+  pruneAuthFailures(now);
+  const stamps = authFailures.get(bucketKey) ?? [];
+  const recent = stamps.filter((t) => now - t < AUTH_WINDOW_MS);
+  recent.push(now);
+  authFailures.set(bucketKey, recent);
+}
+
+function clearAuthFailures(bucketKey) {
+  authFailures.delete(bucketKey);
 }
 
 async function readJson(req) {
@@ -73,12 +145,17 @@ async function readJson(req) {
 }
 
 function hashKey(key, salt) {
-  return crypto.scryptSync(key, salt, 32, { N: 16384, r: 8, p: 1 }).toString('hex');
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(key, salt, 32, { N: 16384, r: 8, p: 1 }, (error, derived) => {
+      if (error) reject(error);
+      else resolve(derived.toString('hex'));
+    });
+  });
 }
 
-function verifyKey(key, record) {
+async function verifyKey(key, record) {
   if (!key || !record?.key?.salt || !record?.key?.hash) return false;
-  const actual = Buffer.from(hashKey(key, record.key.salt), 'hex');
+  const actual = Buffer.from(await hashKey(key, record.key.salt), 'hex');
   const expected = Buffer.from(record.key.hash, 'hex');
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
@@ -100,16 +177,21 @@ async function readRoom(room) {
 async function writeRoom(room, record) {
   await fs.mkdir(DATA_DIR, { recursive: true });
   const file = roomFile(room);
-  const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(temp, JSON.stringify(record), { mode: 0o600 });
-  await fs.rename(temp, file);
+  const temp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  try {
+    await fs.writeFile(temp, JSON.stringify(record), { mode: 0o600 });
+    await fs.rename(temp, file);
+  } catch (error) {
+    await fs.unlink(temp).catch(() => {});
+    throw error;
+  }
 }
 
-function makeRecord(state, key, revision) {
+async function makeRecord(state, key, revision) {
   const salt = crypto.randomBytes(16).toString('hex');
   return {
     revision,
-    key: { salt, hash: hashKey(key, salt) },
+    key: { salt, hash: await hashKey(key, salt) },
     state,
     updatedAt: new Date().toISOString(),
   };
@@ -150,10 +232,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-  const pathname = decodeURIComponent(url.pathname);
-
+  let pathname = req.url ?? '/';
   try {
+    let url;
+    try {
+      url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+      pathname = decodeURIComponent(url.pathname);
+    } catch (error) {
+      if (error instanceof URIError || error instanceof TypeError) {
+        send(res, 400, { error: 'bad_url', message: '请求路径无效。' });
+        log(req.method, pathname, 400);
+        return;
+      }
+      throw error;
+    }
+
     if (req.method === 'GET' && pathname === '/health') {
       send(res, 200, { ok: true, service: 'pelemele-sync', version: 1 });
       log(req.method, pathname, 200);
@@ -183,6 +276,13 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      const bucketKey = authBucketKey(req, room);
+      if (isAuthRateLimited(bucketKey)) {
+        send(res, 429, { error: 'too_many_attempts', message: '密钥尝试次数过多，请稍后再试。' });
+        log(req.method, pathname, 429);
+        return;
+      }
+
       if (req.method === 'GET') {
         const record = await readRoom(room);
         if (!record) {
@@ -190,11 +290,13 @@ const server = http.createServer(async (req, res) => {
           log(req.method, pathname, 404);
           return;
         }
-        if (!verifyKey(key, record)) {
+        if (!(await verifyKey(key, record))) {
+          recordAuthFailure(bucketKey);
           send(res, 403, { error: 'bad_key', message: '家庭密钥不对。' });
           log(req.method, pathname, 403);
           return;
         }
+        clearAuthFailures(bucketKey);
         send(res, 200, { revision: record.revision, state: record.state, updatedAt: record.updatedAt });
         log(req.method, pathname, 200, `rev=${record.revision}`);
         return;
@@ -208,47 +310,58 @@ const server = http.createServer(async (req, res) => {
           return;
         }
 
-        const existing = await readRoom(room);
-        if (!existing) {
-          if (body.baseRevision !== 0) {
-            send(res, 409, { error: 'missing', revision: 0, message: '空间不存在，请先拉取或从 revision 0 创建。' });
-            log(req.method, pathname, 409);
+        await withRoomLock(room, async () => {
+          if (isAuthRateLimited(bucketKey)) {
+            send(res, 429, { error: 'too_many_attempts', message: '密钥尝试次数过多，请稍后再试。' });
+            log(req.method, pathname, 429);
             return;
           }
-          const record = makeRecord(body.state, key, 1);
-          await writeRoom(room, record);
-          send(res, 201, { revision: record.revision, updatedAt: record.updatedAt });
-          log(req.method, pathname, 201, 'created');
-          return;
-        }
 
-        if (!verifyKey(key, existing)) {
-          send(res, 403, { error: 'bad_key', message: '家庭密钥不对。' });
-          log(req.method, pathname, 403);
-          return;
-        }
+          const existing = await readRoom(room);
+          if (!existing) {
+            if (body.baseRevision !== 0) {
+              send(res, 409, { error: 'missing', revision: 0, message: '空间不存在，请先拉取或从 revision 0 创建。' });
+              log(req.method, pathname, 409);
+              return;
+            }
+            const record = await makeRecord(body.state, key, 1);
+            await writeRoom(room, record);
+            clearAuthFailures(bucketKey);
+            send(res, 201, { revision: record.revision, updatedAt: record.updatedAt });
+            log(req.method, pathname, 201, 'created');
+            return;
+          }
 
-        if (body.baseRevision !== existing.revision) {
-          send(res, 409, {
-            error: 'conflict',
-            revision: existing.revision,
-            state: existing.state,
-            updatedAt: existing.updatedAt,
-            message: '另一端先更新了，请合并后再试。',
-          });
-          log(req.method, pathname, 409, `conflict rev=${existing.revision}`);
-          return;
-        }
+          if (!(await verifyKey(key, existing))) {
+            recordAuthFailure(bucketKey);
+            send(res, 403, { error: 'bad_key', message: '家庭密钥不对。' });
+            log(req.method, pathname, 403);
+            return;
+          }
+          clearAuthFailures(bucketKey);
 
-        const updated = {
-          ...existing,
-          revision: existing.revision + 1,
-          state: body.state,
-          updatedAt: new Date().toISOString(),
-        };
-        await writeRoom(room, updated);
-        send(res, 200, { revision: updated.revision, updatedAt: updated.updatedAt });
-        log(req.method, pathname, 200, `rev=${updated.revision}`);
+          if (body.baseRevision !== existing.revision) {
+            send(res, 409, {
+              error: 'conflict',
+              revision: existing.revision,
+              state: existing.state,
+              updatedAt: existing.updatedAt,
+              message: '另一端先更新了，请合并后再试。',
+            });
+            log(req.method, pathname, 409, `conflict rev=${existing.revision}`);
+            return;
+          }
+
+          const updated = {
+            ...existing,
+            revision: existing.revision + 1,
+            state: body.state,
+            updatedAt: new Date().toISOString(),
+          };
+          await writeRoom(room, updated);
+          send(res, 200, { revision: updated.revision, updatedAt: updated.updatedAt });
+          log(req.method, pathname, 200, `rev=${updated.revision}`);
+        });
         return;
       }
 

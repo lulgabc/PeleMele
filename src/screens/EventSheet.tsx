@@ -9,6 +9,7 @@ import {
   toDateTime,
   uid,
 } from '../lib/dates';
+import { useI18n, type MessageKey } from '../lib/i18n';
 import { findConflicts } from '../lib/availability';
 import { EVENT_KINDS, kindMeta, type EventKind, type FamilyEvent } from '../lib/types';
 import { STICKER_CHOICES } from '../lib/stickers';
@@ -23,6 +24,7 @@ import { StickerFace } from '../components/StickerFace';
 export function EventSheet() {
   const { state, dispatch } = useFamily();
   const { eventSheet, closeEventSheet, toast } = useUI();
+  const { t } = useI18n();
   const members = activeMembers(state);
   if (!eventSheet) return null;
 
@@ -36,8 +38,8 @@ export function EventSheet() {
     <Sheet
       open
       onClose={closeEventSheet}
-      title={existing ? '编辑活动' : '安排一件小事'}
-      eyebrow={existing ? 'EDIT MOMENT' : 'NEW MOMENT'}
+      title={existing ? t('event.editTitle') : t('event.newTitle')}
+      eyebrow={existing ? t('event.editEyebrow') : t('event.newEyebrow')}
       size="md"
     >
       <EventForm
@@ -52,12 +54,16 @@ export function EventSheet() {
           dispatch({ type: 'event/upsert', event });
           closeEventSheet();
           const sticker = event.sticker?.trim();
-          toast(existing ? `${sticker ? `${sticker} ` : ''}贴纸已更新` : `${sticker ? `${sticker} ` : ''}贴好了，记得告诉家人`);
+          toast(
+            t(existing ? 'event.toastUpdated' : 'event.toastCreated', {
+              sticker: sticker ? `${sticker} ` : '',
+            }),
+          );
         }}
         onDelete={(event) => {
           dispatch({ type: 'event/delete', id: event.id });
           closeEventSheet();
-          toast(`${event.sticker?.trim() || '✨'} 已从日历上撕下`, 'info');
+          toast(t('event.toastDeleted', { sticker: event.sticker?.trim() || '✨' }), 'info');
         }}
       />
     </Sheet>
@@ -83,6 +89,7 @@ function EventForm({
   onSave: (event: FamilyEvent) => void;
   onDelete: (event: FamilyEvent) => void;
 }) {
+  const { locale, t } = useI18n();
   const defaultAllDay = existing?.allDay ?? prefill?.allDay ?? false;
   const fallbackStart = prefill?.date
     ? toDateTime(dateInputValue(prefill.date), prefill.startTime ?? '10:00')
@@ -196,8 +203,8 @@ function EventForm({
   return (
     <div className="event-form">
       <div className="field">
-        <span className="field-label">是什么</span>
-        <div className="kind-grid" role="group" aria-label="活动类型">
+        <span className="field-label">{t('event.kindLabel')}</span>
+        <div className="kind-grid" role="group" aria-label={t('event.kindAria')}>
           {EVENT_KINDS.map((item) => (
             <button
               key={item.id}
@@ -208,21 +215,21 @@ function EventForm({
               aria-pressed={kind === item.id}
             >
               <span className="kind-emoji" aria-hidden="true">{item.emoji}</span>
-              {item.label}
+              {t(`kind.${item.id}` as MessageKey)}
             </button>
           ))}
         </div>
       </div>
 
       <label className="field">
-        <span className="field-label">标题</span>
+        <span className="field-label">{t('event.titleLabel')}</span>
         <span className="title-with-sticker">
           {stickersOn && <StickerFace emoji={sticker} kindColor={kindMeta(kind).color} size="md" tilt={-4} />}
           <input
             className="input input--title"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="比如：溪边露营 / 外婆生日"
+            placeholder={t('event.titlePlaceholder')}
             maxLength={48}
             data-autofocus
           />
@@ -232,10 +239,10 @@ function EventForm({
       {stickersOn && (
         <div className="field">
           <div className="field-row">
-            <span className="field-label">贴纸</span>
-            <span className="field-hint">点一张，贴在日历上</span>
+            <span className="field-label">{t('event.stickerLabel')}</span>
+            <span className="field-hint">{t('event.stickerHint')}</span>
           </div>
-          <div className="sticker-picker" role="group" aria-label="选择贴纸">
+          <div className="sticker-picker" role="group" aria-label={t('event.stickerPickerAria')}>
             {STICKER_CHOICES.map((emoji, index) => (
               <button
                 key={emoji}
@@ -246,7 +253,7 @@ function EventForm({
                   setStickerTouched(true);
                 }}
                 aria-pressed={sticker === emoji}
-                aria-label={`选择贴纸 ${emoji}`}
+                aria-label={t('event.stickerChoiceAria', { emoji })}
               >
                 <StickerFace
                   emoji={emoji}
@@ -262,7 +269,7 @@ function EventForm({
 
       <div className="field">
         <div className="field-row">
-          <span className="field-label">时间</span>
+          <span className="field-label">{t('event.timeLabel')}</span>
           <button
             type="button"
             className={`switch ${allDay ? 'is-on' : ''}`}
@@ -271,12 +278,12 @@ function EventForm({
             onClick={() => setAllDay((value) => !value)}
           >
             <span className="switch-knob" aria-hidden="true" />
-            全天
+            {t('common.allDay')}
           </button>
         </div>
         <div className="date-range">
           <div className="date-block">
-            <span className="date-block-label">开始</span>
+            <span className="date-block-label">{t('event.start')}</span>
             <input
               className="input"
               type="date"
@@ -294,13 +301,13 @@ function EventForm({
                 step={900}
                 value={startTime}
                 onChange={(event) => setStartTime(event.target.value)}
-                aria-label="开始时间"
+                aria-label={t('event.startTimeAria')}
               />
             )}
           </div>
           <span className="date-arrow" aria-hidden="true">→</span>
           <div className="date-block">
-            <span className="date-block-label">结束</span>
+            <span className="date-block-label">{t('event.end')}</span>
             <input
               className="input"
               type="date"
@@ -315,7 +322,7 @@ function EventForm({
                 step={900}
                 value={endTime}
                 onChange={(event) => setEndTime(event.target.value)}
-                aria-label="结束时间"
+                aria-label={t('event.endTimeAria')}
               />
             )}
           </div>
@@ -323,28 +330,28 @@ function EventForm({
         <div className="duration-hint">
           {rangeValid
             ? allDay
-              ? `${Math.max(1, Math.round(durationMinutes / 1440))} 天 · 全天`
-              : formatDuration(durationMinutes)
-            : '结束时间要晚于开始时间'}
+              ? t('event.allDayDays', { days: Math.max(1, Math.round(durationMinutes / 1440)) })
+              : formatDuration(durationMinutes, locale)
+            : t('event.invalidRange')}
         </div>
       </div>
 
       <div className="field">
         <div className="field-row">
-          <span className="field-label">谁参加</span>
+          <span className="field-label">{t('event.whoLabel')}</span>
           {allSelected ? (
-            <span className="field-hint">全家都去</span>
+            <span className="field-hint">{t('event.allFamilyGoing')}</span>
           ) : (
             <button
               type="button"
               className="text-button"
               onClick={() => setSelected(members.map((member) => member.id))}
             >
-              选择全家
+              {t('event.selectAllFamily')}
             </button>
           )}
         </div>
-        <div className="participant-grid" role="group" aria-label="选择参与者">
+        <div className="participant-grid" role="group" aria-label={t('event.participantsAria')}>
           {members.map((member) => {
             const active = selected.includes(member.id);
             return (
@@ -361,27 +368,27 @@ function EventForm({
             );
           })}
         </div>
-        {allSelected && <p className="field-hint">不单独选人，就默认全家都参加。</p>}
+        {allSelected && <p className="field-hint">{t('event.allFamilyHint')}</p>}
       </div>
 
       <div className="field-row-two">
         <label className="field">
-          <span className="field-label">地点（可选）</span>
+          <span className="field-label">{t('event.locationLabel')}</span>
           <input
             className="input"
             value={location}
             onChange={(event) => setLocation(event.target.value)}
-            placeholder="青岚溪谷"
+            placeholder={t('event.locationPlaceholder')}
             maxLength={60}
           />
         </label>
         <label className="field">
-          <span className="field-label">备注（可选）</span>
+          <span className="field-label">{t('event.notesLabel')}</span>
           <input
             className="input"
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
-            placeholder="带帐篷和防蚊液"
+            placeholder={t('event.notesPlaceholder')}
             maxLength={120}
           />
         </label>
@@ -389,13 +396,16 @@ function EventForm({
 
       {conflicts.length > 0 && (
         <div className="conflict-card" role="status">
-          <strong>这段时间有 {conflicts.length} 个活动重叠</strong>
+          <strong>{t('event.conflictTitle', { count: conflicts.length })}</strong>
           {conflicts.slice(0, 2).map((conflict) => (
             <span key={conflict.event.id}>
-              「{conflict.event.title}」重叠 {formatDuration(conflict.overlapMinutes)}
+              {t('event.conflictItem', {
+                title: conflict.event.title,
+                duration: formatDuration(conflict.overlapMinutes, locale),
+              })}
             </span>
           ))}
-          <em>可以仍然安排，或者回去改个时间。</em>
+          <em>{t('event.conflictHint')}</em>
         </div>
       )}
 
@@ -403,29 +413,29 @@ function EventForm({
         {existing ? (
           confirmDelete ? (
             <span className="inline-confirm">
-              会从日历里移除，确定吗？
+              {t('event.deleteConfirm')}
               <button type="button" className="text-button text-button--danger" onClick={() => onDelete(existing)}>
-                删除
+                {t('common.delete')}
               </button>
               <button type="button" className="text-button" onClick={() => setConfirmDelete(false)}>
-                取消
+                {t('common.cancel')}
               </button>
             </span>
           ) : (
             <button type="button" className="text-button text-button--danger" onClick={() => setConfirmDelete(true)}>
-              <Trash2 size={15} strokeWidth={2.3} /> 从日历上撕下
+              <Trash2 size={15} strokeWidth={2.3} /> {t('event.tearOff')}
             </button>
           )
         ) : (
-          <span className="event-form-note">先填标题和时间，其他都可以之后补。</span>
+          <span className="event-form-note">{t('event.formHint')}</span>
         )}
         <div className="event-form-actions">
           <button type="button" className="button button--ghost" onClick={onClose}>
-            取消
+            {t('common.cancel')}
           </button>
           <button type="button" className="button button--primary" onClick={save} disabled={!canSave}>
             <Sparkles size={16} strokeWidth={2.4} />
-            {existing ? '保存修改' : '放进日历'}
+            {existing ? t('event.saveEdit') : t('event.putInCalendar')}
           </button>
         </div>
       </div>

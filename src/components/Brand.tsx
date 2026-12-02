@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { useI18n } from '../lib/i18n';
 
 export function BrandMark({ size = 40, className }: { size?: number; className?: string }) {
   return (
@@ -33,12 +34,13 @@ export function BrandMark({ size = 40, className }: { size?: number; className?:
 }
 
 export function BrandLockup({ compact = false }: { compact?: boolean }) {
+  const { t } = useI18n();
   return (
     <span className={`brand-lockup ${compact ? 'is-compact' : ''}`}>
       <BrandMark size={compact ? 34 : 42} />
       <span className="brand-type">
         <span className="brand-name">pelemele</span>
-        {!compact && <span className="brand-tag">一家人的时间海报</span>}
+        {!compact && <span className="brand-tag">{t('brand.tagline')}</span>}
       </span>
     </span>
   );

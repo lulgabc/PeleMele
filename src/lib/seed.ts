@@ -1,6 +1,8 @@
 import { addDays, startOfDay, set } from 'date-fns';
 import type { AppState, BusyBlock, FamilyEvent, GoogleConfig, Member } from './types';
 import { iso, uid, weekStart } from './dates';
+import { getLocale, type Locale } from './i18n';
+import { SEED_TEMPLATES } from './i18n/seedData';
 
 function at(day: Date, hours: number, minutes = 0): Date {
   return set(day, { hours, minutes, seconds: 0, milliseconds: 0 });
@@ -18,7 +20,8 @@ function nextWeekday(from: Date, target: number): Date {
   return addDays(startOfDay(from), delta);
 }
 
-export function createSeedState(now = new Date()): AppState {
+export function createSeedState(now = new Date(), locale: Locale = getLocale()): AppState {
+  const tpl = SEED_TEMPLATES[locale] ?? SEED_TEMPLATES.zh;
   const nowIso = now.toISOString();
   const today = startOfDay(now);
   const monday = weekStart(today);
@@ -28,7 +31,7 @@ export function createSeedState(now = new Date()): AppState {
 
   const dad: Member = {
     id: 'm-dad',
-    name: '阿哲',
+    name: tpl.members.dad,
     role: 'parent',
     color: '#FF6B57',
     emoji: '🦊',
@@ -37,7 +40,7 @@ export function createSeedState(now = new Date()): AppState {
   };
   const mom: Member = {
     id: 'm-mom',
-    name: '小满',
+    name: tpl.members.mom,
     role: 'parent',
     color: '#20AE96',
     emoji: '🐰',
@@ -46,7 +49,7 @@ export function createSeedState(now = new Date()): AppState {
   };
   const dou: Member = {
     id: 'm-dou',
-    name: '豆豆',
+    name: tpl.members.dou,
     role: 'child',
     color: '#F0A93C',
     emoji: '🐯',
@@ -55,7 +58,7 @@ export function createSeedState(now = new Date()): AppState {
   };
   const guo: Member = {
     id: 'm-guo',
-    name: '果果',
+    name: tpl.members.guo,
     role: 'child',
     color: '#9B7BF0',
     emoji: '🐣',
@@ -91,65 +94,66 @@ export function createSeedState(now = new Date()): AppState {
   const beachSaturday = addDays(saturday, 14);
   const beachRange = allDay(beachSaturday, 3);
 
+  const e = tpl.events;
   const events: FamilyEvent[] = [
-    event('电影夜 · 客厅', 'routine', at(today, 19, 30), at(today, 21, 15), everyone, {
-      notes: '爆米花 + 豆豆选的动画片。',
+    event(e[0].title, 'routine', at(today, 19, 30), at(today, 21, 15), everyone, {
+      notes: e[0].notes,
       sticker: '🍿',
     }),
-    event('豆豆 · 游泳课', 'routine', at(addDays(today, 1), 16, 30), at(addDays(today, 1), 17, 30), [mom.id, dou.id], {
-      location: '社区泳池',
+    event(e[1].title, 'routine', at(addDays(today, 1), 16, 30), at(addDays(today, 1), 17, 30), [mom.id, dou.id], {
+      location: e[1].location,
       sticker: '🏊',
     }),
     {
-      ...event('溪边露营', 'trip', new Date(campingRange.start), new Date(campingRange.end), everyone, {
+      ...event(e[2].title, 'trip', new Date(campingRange.start), new Date(campingRange.end), everyone, {
         allDay: true,
-        location: '青岚溪谷',
-        notes: '带帐篷、防蚊液和豆豆的望远镜。',
+        location: e[2].location,
+        notes: e[2].notes,
         sticker: '🏕️',
       }),
     },
-    event('外婆生日午餐', 'birthday', at(sunday, 11, 30), at(sunday, 14, 30), everyone, {
-      location: '外婆家',
-      notes: '订一个少糖的草莓蛋糕。',
+    event(e[3].title, 'birthday', at(sunday, 11, 30), at(sunday, 14, 30), everyone, {
+      location: e[3].location,
+      notes: e[3].notes,
       sticker: '🎂',
     }),
-    event('果果 · 牙医复查', 'routine', at(nextWeekday(now, 2), 10), at(nextWeekday(now, 2), 10, 45), [mom.id, guo.id], {
-      location: '微笑牙科',
+    event(e[4].title, 'routine', at(nextWeekday(now, 2), 10), at(nextWeekday(now, 2), 10, 45), [mom.id, guo.id], {
+      location: e[4].location,
       sticker: '🦷',
     }),
-    event('朋友家晚餐', 'gather', at(nextWeekday(now, 4), 18, 30), at(nextWeekday(now, 4), 21), everyone, {
-      location: '阿林家',
-      notes: '带一瓶气泡水和果果的备用衣服。',
+    event(e[5].title, 'gather', at(nextWeekday(now, 4), 18, 30), at(nextWeekday(now, 4), 21), everyone, {
+      location: e[5].location,
+      notes: e[5].notes,
       sticker: '🍜',
     }),
-    event('豆豆 · 足球友谊赛', 'outing', at(addDays(saturday, 7), 9, 30), at(addDays(saturday, 7), 11), [dad.id, dou.id], {
-      location: '滨河球场',
+    event(e[6].title, 'outing', at(addDays(saturday, 7), 9, 30), at(addDays(saturday, 7), 11), [dad.id, dou.id], {
+      location: e[6].location,
       sticker: '⚽',
     }),
-    event('同学生日会', 'birthday', at(addDays(saturday, 7), 15), at(addDays(saturday, 7), 17, 30), [mom.id, dou.id], {
-      location: '小鹿亲子空间',
+    event(e[7].title, 'birthday', at(addDays(saturday, 7), 15), at(addDays(saturday, 7), 17, 30), [mom.id, dou.id], {
+      location: e[7].location,
       sticker: '🎈',
     }),
-    event('植物园野餐', 'outing', at(addDays(sunday, 7), 10), at(addDays(sunday, 7), 13), everyone, {
-      location: '南门大草坪',
-      notes: '带野餐垫和泡泡机。',
+    event(e[8].title, 'outing', at(addDays(sunday, 7), 10), at(addDays(sunday, 7), 13), everyone, {
+      location: e[8].location,
+      notes: e[8].notes,
       sticker: '🧺',
     }),
     {
-      ...event('海边小长假', 'trip', new Date(beachRange.start), new Date(beachRange.end), everyone, {
+      ...event(e[9].title, 'trip', new Date(beachRange.start), new Date(beachRange.end), everyone, {
         allDay: true,
-        location: '阿那亚',
-        notes: '订两晚民宿，看日出。',
+        location: e[9].location,
+        notes: e[9].notes,
         sticker: '🌊',
       }),
     },
-    event('妈妈生日', 'birthday', at(addDays(today, 9), 18, 30), at(addDays(today, 9), 21), everyone, {
-      location: '家里',
-      notes: '果果负责插蜡烛，豆豆负责藏礼物。',
+    event(e[10].title, 'birthday', at(addDays(today, 9), 18, 30), at(addDays(today, 9), 21), everyone, {
+      location: e[10].location,
+      notes: e[10].notes,
       sticker: '💐',
     }),
-    event('豆豆 · 家长会', 'routine', at(nextWeekday(now, 1), 18), at(nextWeekday(now, 1), 19, 30), [dad.id, mom.id], {
-      location: '豆豆学校',
+    event(e[11].title, 'routine', at(nextWeekday(now, 1), 18), at(nextWeekday(now, 1), 19, 30), [dad.id, mom.id], {
+      location: e[11].location,
       sticker: '📚',
     }),
   ];
@@ -169,7 +173,7 @@ export function createSeedState(now = new Date()): AppState {
 
   return {
     schemaVersion: 1,
-    familyName: '小满一家',
+    familyName: tpl.familyName,
     members,
     events,
     google,

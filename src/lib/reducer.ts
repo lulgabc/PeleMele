@@ -12,6 +12,7 @@ export type FamilyAction =
   | { type: 'settings/week-start'; value: 0 | 1 }
   | { type: 'settings/google'; patch: Partial<GoogleConfig> }
   | { type: 'google/busy'; memberId: string; blocks: BusyBlock[]; rangeStart: string; rangeEnd: string; account?: string | null; accountName?: string | null; accountPicture?: string | null }
+  | { type: 'google/disconnect' }
   | { type: 'onboarding/seen' }
   | { type: 'state/replace'; state: AppState }
   | { type: 'state/merge'; state: AppState };
@@ -43,6 +44,15 @@ function mergeById<T extends { id: string; updatedAt: string }>(local: T[], remo
   return [...map.values()];
 }
 
+function latestBusySyncAt(busyMeta: GoogleConfig['busyMeta']): string | null {
+  let latest: string | null = null;
+  for (const meta of Object.values(busyMeta)) {
+    if (!meta || meta.clearedAt) continue;
+    if (!latest || meta.updatedAt > latest) latest = meta.updatedAt;
+  }
+  return latest;
+}
+
 function mergeGoogle(local: GoogleConfig, remote: GoogleConfig, preferRemote: boolean): GoogleConfig {
   const preferred = preferRemote ? remote : local;
   const busyMeta: GoogleConfig['busyMeta'] = {};
@@ -54,9 +64,19 @@ function mergeGoogle(local: GoogleConfig, remote: GoogleConfig, preferRemote: bo
     const useRemote = Boolean(remoteMeta && (!localMeta || remoteMeta.updatedAt > localMeta.updatedAt));
     const meta = useRemote ? remoteMeta : localMeta;
     if (meta) busyMeta[memberId] = meta;
-    const chosen = useRemote ? remote : local;
-    busy.push(...chosen.busy.filter((block) => block.memberId === memberId));
+    if (!meta?.clearedAt) {
+      const chosen = useRemote ? remote : local;
+      busy.push(...chosen.busy.filter((block) => block.memberId === memberId));
+    }
   }
+  const hasMeta = Object.keys(busyMeta).length > 0;
+  const lastSyncAt = hasMeta
+    ? latestBusySyncAt(busyMeta)
+    : local.lastSyncAt && remote.lastSyncAt
+      ? local.lastSyncAt > remote.lastSyncAt
+        ? local.lastSyncAt
+        : remote.lastSyncAt
+      : local.lastSyncAt ?? remote.lastSyncAt;
   return {
     ...preferred,
     // OAuth state is per-device; never inherit a token-backed connection from another device.
@@ -66,19 +86,32 @@ function mergeGoogle(local: GoogleConfig, remote: GoogleConfig, preferRemote: bo
     accountPicture: local.accountPicture,
     busy,
     busyMeta,
-    lastSyncAt:
-      local.lastSyncAt && remote.lastSyncAt
-        ? local.lastSyncAt > remote.lastSyncAt
-          ? local.lastSyncAt
-          : remote.lastSyncAt
-        : local.lastSyncAt ?? remote.lastSyncAt,
+    lastSyncAt,
   };
 }
 
 export function mergeStates(local: AppState, remote: AppState): AppState {
   // A device that has never been customised should adopt the family room,
   // never merge its random demo events into a real family calendar.
-  if (local.isSample) return remote;
+  if (local.isSample) {
+    const hasLocalGoogleAuth = Boolean(
+      local.google.connectedMemberId ||
+        local.google.account ||
+        local.google.accountName ||
+        local.google.accountPicture,
+    );
+    if (!hasLocalGoogleAuth) return remote;
+    return {
+      ...remote,
+      google: {
+        ...remote.google,
+        connectedMemberId: local.google.connectedMemberId,
+        account: local.google.account,
+        accountName: local.google.accountName,
+        accountPicture: local.google.accountPicture,
+      },
+    };
+  }
   if (remote.isSample) return local;
 
   const remotePrefsNewer = remote.prefsUpdatedAt > local.prefsUpdatedAt;
@@ -167,6 +200,7 @@ export function familyReducer(state: AppState, action: FamilyAction): AppState {
               updatedAt: stamp,
               rangeStart: action.rangeStart,
               rangeEnd: action.rangeEnd,
+              clearedAt: null,
             },
           },
           connectedMemberId: action.memberId,
@@ -175,6 +209,38 @@ export function familyReducer(state: AppState, action: FamilyAction): AppState {
           accountPicture: action.accountPicture ?? state.google.accountPicture,
           lastSyncAt: stamp,
           demoBusy: false,
+        },
+        updatedAt: stamp,
+        prefsUpdatedAt: stamp,
+      };
+    }
+    case 'google/disconnect': {
+      const stamp = now();
+      const connected = state.google.connectedMemberId;
+      const busyMeta = { ...state.google.busyMeta };
+      if (connected) {
+        busyMeta[connected] = {
+          updatedAt: stamp,
+          rangeStart: '',
+          rangeEnd: '',
+          clearedAt: stamp,
+        };
+      }
+      const busy = state.google.busy.filter(
+        (block) => !(block.source === 'google' && (!connected || block.memberId === connected)),
+      );
+      return {
+        ...state,
+        google: {
+          ...state.google,
+          connectedMemberId: null,
+          account: null,
+          accountName: null,
+          accountPicture: null,
+          lastSyncAt: latestBusySyncAt(busyMeta),
+          busy,
+          busyMeta,
+          demoBusy: true,
         },
         updatedAt: stamp,
         prefsUpdatedAt: stamp,

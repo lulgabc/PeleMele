@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 
 export function Sheet({
   open,
@@ -21,6 +22,7 @@ export function Sheet({
   size?: 'sm' | 'md' | 'lg';
   className?: string;
 }) {
+  const { t } = useI18n();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -94,7 +96,7 @@ export function Sheet({
             {eyebrow && <span className="eyebrow">{eyebrow}</span>}
             <h2 id={titleId}>{title}</h2>
           </div>
-          <button type="button" className="icon-button sheet-close" onClick={onClose} aria-label="关闭">
+          <button type="button" className="icon-button sheet-close" onClick={onClose} aria-label={t('common.close')}>
             <X size={20} strokeWidth={2.4} />
           </button>
         </div>

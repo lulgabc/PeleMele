@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { Clock3, MapPin, Users } from 'lucide-react';
 import { formatEventWhen } from '../lib/dates';
+import { useI18n, type MessageKey } from '../lib/i18n';
 import { kindMeta, type FamilyEvent } from '../lib/types';
 import { stickerFor } from '../lib/stickers';
 import { useFamily } from '../state/FamilyContext';
@@ -25,7 +26,10 @@ export function EventCard({
   className?: string;
 }) {
   const { state } = useFamily();
+  const { locale, t } = useI18n();
   const kind = kindMeta(event.kind);
+  const kindLabel = t(`kind.${event.kind}` as MessageKey);
+  const whenLabel = formatEventWhen(event, undefined, locale);
   const participants = state.members.filter(
     (member) => !member.deletedAt && (event.memberIds.length === 0 || event.memberIds.includes(member.id)),
   );
@@ -44,12 +48,12 @@ export function EventCard({
       className={`event-card event-card--${variant} ${className}`}
       style={style}
       onClick={onClick}
-      aria-label={`${kind.label}：${event.title}，${formatEventWhen(event)}`}
+      aria-label={t('event.cardAria', { kind: kindLabel, title: event.title, when: whenLabel })}
     >
       <span className="event-card-top">
         <span className="event-kind-chip">
           <i style={{ background: kind.color }} aria-hidden="true" />
-          {kind.label}
+          {kindLabel}
         </span>
         {stickersOn && (
           <span className="event-sticker">
@@ -63,7 +67,7 @@ export function EventCard({
       <span className="event-meta">
         <span className="event-meta-item">
           <Clock3 size={14} strokeWidth={2.2} aria-hidden="true" />
-          {formatEventWhen(event)}
+          {whenLabel}
         </span>
         {event.location && (
           <span className="event-meta-item">
@@ -80,7 +84,7 @@ export function EventCard({
           {allFamily ? (
             <span className="event-family">
               <Users size={13} strokeWidth={2.2} aria-hidden="true" />
-              全家
+              {t('common.family')}
             </span>
           ) : (
             <AvatarStack members={participants} size="xs" max={3} />

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { familyReducer, mergeStates } from '../lib/reducer';
 import { createSeedState } from '../lib/seed';
+import { buildBusyMap } from '../lib/selectors';
 import type { FamilyEvent } from '../lib/types';
 
 function makeEvent(id: string, updatedAt: string, title = '活动'): FamilyEvent {
@@ -107,5 +108,70 @@ describe('sync merge', () => {
     expect(mergeStates(demo, real)).toBe(real);
     expect(mergeStates(real, demo)).toBe(real);
     expect(mergeStates(demo, demo).isSample).toBe(true);
+  });
+
+  it('tombstones disconnected Google busy data so stale remote syncs cannot resurrect it', () => {
+    const base = createSeedState(new Date(2026, 10, 19, 9, 0));
+    base.isSample = false;
+    const synced = familyReducer(base, {
+      type: 'google/busy',
+      memberId: 'm-mom',
+      blocks: [
+        {
+          memberId: 'm-mom',
+          start: '2026-11-20T09:00:00.000Z',
+          end: '2026-11-20T10:00:00.000Z',
+          source: 'google',
+        },
+      ],
+      rangeStart: '2026-11-19T00:00:00.000Z',
+      rangeEnd: '2026-12-10T00:00:00.000Z',
+      account: 'mom@gmail.com',
+      accountName: 'Mom',
+    });
+    const staleRemote = structuredClone(synced);
+
+    const disconnected = familyReducer(synced, { type: 'google/disconnect' });
+    expect(disconnected.google.connectedMemberId).toBeNull();
+    expect(disconnected.google.account).toBeNull();
+    expect(disconnected.google.busy.filter((b) => b.memberId === 'm-mom')).toHaveLength(0);
+    expect(disconnected.google.busyMeta['m-mom']?.clearedAt).toBeTruthy();
+
+    // buildBusyMap treats cleared member as non-Google (falls back to demo/none)
+    const busyMap = buildBusyMap(
+      disconnected,
+      ['m-mom'],
+      new Date(2026, 10, 20),
+      new Date(2026, 10, 20),
+      { includeDemo: false },
+    );
+    expect(busyMap.sourceByMember['m-mom']).toBe('none');
+    expect(busyMap.busyByMember['m-mom']).toHaveLength(0);
+
+    // Ensure disconnected timestamp sorts strictly newer than staleRemote
+    disconnected.google.busyMeta['m-mom']!.updatedAt = '2099-01-01T00:00:00.000Z';
+    disconnected.google.busyMeta['m-mom']!.clearedAt = '2099-01-01T00:00:00.000Z';
+
+    const merged = mergeStates(disconnected, staleRemote);
+    expect(merged.google.busy.filter((b) => b.memberId === 'm-mom')).toHaveLength(0);
+    expect(merged.google.busyMeta['m-mom']?.clearedAt).toBe('2099-01-01T00:00:00.000Z');
+
+    // Re-syncing clears the tombstone
+    const resynced = familyReducer(merged, {
+      type: 'google/busy',
+      memberId: 'm-mom',
+      blocks: [
+        {
+          memberId: 'm-mom',
+          start: '2026-11-21T09:00:00.000Z',
+          end: '2026-11-21T10:00:00.000Z',
+          source: 'google',
+        },
+      ],
+      rangeStart: '2026-11-19T00:00:00.000Z',
+      rangeEnd: '2026-12-10T00:00:00.000Z',
+    });
+    expect(resynced.google.busyMeta['m-mom']?.clearedAt).toBeNull();
+    expect(resynced.google.busy.filter((b) => b.memberId === 'm-mom')).toHaveLength(1);
   });
 });

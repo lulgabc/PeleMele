@@ -1,8 +1,10 @@
 import { CheckCircle2, Info, TriangleAlert, X } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 import { useUI } from '../state/UIContext';
 
 export function ToastViewport() {
   const { toasts, dismissToast } = useUI();
+  const { t } = useI18n();
   if (toasts.length === 0) return null;
 
   return (
@@ -19,7 +21,7 @@ export function ToastViewport() {
             )}
           </span>
           <span className="toast-message">{toast.message}</span>
-          <button type="button" className="toast-close" onClick={() => dismissToast(toast.id)} aria-label="关闭提示">
+          <button type="button" className="toast-close" onClick={() => dismissToast(toast.id)} aria-label={t('common.closeToast')}>
             <X size={15} strokeWidth={2.4} />
           </button>
         </div>

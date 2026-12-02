@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Download,
   ExternalLink,
+  Globe,
   Info,
   Link2,
   LogIn,
@@ -31,6 +32,7 @@ import {
   revokeGoogleToken,
 } from '../lib/google';
 import { dayKey, formatMonthDay } from '../lib/dates';
+import { LOCALES, useI18n, type MessageKey } from '../lib/i18n';
 import { createSeedState } from '../lib/seed';
 import { parseStateFile, serializeState } from '../lib/storage';
 import { SKINS, skinById } from '../lib/themes';
@@ -47,6 +49,7 @@ import { SyncSettings } from '../components/SyncSettings';
 export function SettingsScreen() {
   const { state, dispatch } = useFamily();
   const { go, settingsReturn, toast } = useUI();
+  const { locale, bcp47, setLocale, t } = useI18n();
   const members = activeMembers(state);
   const parentMembers = parents(state);
   const isNative = Capacitor.isNativePlatform();
@@ -70,16 +73,18 @@ export function SettingsScreen() {
 
   const configuredClientId = resolveGoogleClientId(state.google.clientId);
   const selectedGoogleMember = parentMembers.find((member) => member.id === googleMemberId) ?? parentMembers[0];
+  const targetGoogleMemberId = selectedGoogleMember?.id ?? '';
   const connectedGoogleMember = parentMembers.find((member) => member.id === state.google.connectedMemberId);
   const activeGoogleAccount =
-    state.google.connectedMemberId === googleMemberId && state.google.account
+    targetGoogleMemberId && state.google.connectedMemberId === targetGoogleMemberId && state.google.account
       ? {
           email: state.google.account,
           name: state.google.accountName ?? '',
           picture: state.google.accountPicture ?? '',
         }
       : null;
-  const activeBusyMeta = state.google.busyMeta[googleMemberId];
+  const rawBusyMeta = targetGoogleMemberId ? state.google.busyMeta[targetGoogleMemberId] : undefined;
+  const activeBusyMeta = rawBusyMeta && !rawBusyMeta.clearedAt ? rawBusyMeta : undefined;
 
   const customBase = state.customTheme ?? {
     bg: skinById(state.skin).swatches[0]!,
@@ -89,35 +94,39 @@ export function SettingsScreen() {
 
   const googleStatus = useMemo(
     () =>
-      parentMembers.map((member) => ({
-        member,
-        synced: Boolean(state.google.busyMeta[member.id]),
-        meta: state.google.busyMeta[member.id],
-      })),
+      parentMembers.map((member) => {
+        const meta = state.google.busyMeta[member.id];
+        const synced = Boolean(meta && !meta.clearedAt);
+        return {
+          member,
+          synced,
+          meta: synced ? meta : undefined,
+        };
+      }),
     [parentMembers, state.google.busyMeta],
   );
 
   const saveMember = (member: Member) => {
     dispatch({ type: 'member/upsert', member });
     setEditingMember(null);
-    toast(`${member.name} 的资料已保存`);
+    toast(t('settings.memberSaved', { name: member.name }));
   };
 
   const deleteMember = (member: Member) => {
     dispatch({ type: 'member/delete', id: member.id });
     setEditingMember(null);
-    toast(`${member.name} 已从家庭中移除`, 'info');
+    toast(t('settings.memberRemoved', { name: member.name }), 'info');
   };
 
   async function connectGoogle(mode: 'login' | 'refresh' = 'login') {
     if (!configuredClientId) {
       googleConfigRef.current?.setAttribute('open', 'true');
       googleConfigRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      toast('先配置 Google OAuth Client ID，才能登录 Gmail 账户', 'error');
+      toast(t('settings.toastNeedClientId'), 'error');
       return;
     }
-    if (!googleMemberId) {
-      toast('先选择要同步哪位家长', 'error');
+    if (!targetGoogleMemberId) {
+      toast(t('settings.toastSelectParent'), 'error');
       return;
     }
     setSyncing(true);
@@ -132,17 +141,17 @@ export function SettingsScreen() {
       const resolvedCalendarId = calendarId.trim() || 'primary';
       const blocks = await fetchGoogleBusy(
         token.accessToken,
-        [{ memberId: googleMemberId, calendarId: resolvedCalendarId }],
+        [{ memberId: targetGoogleMemberId, calendarId: resolvedCalendarId }],
         rangeStart,
         rangeEnd,
       );
       dispatch({
         type: 'settings/google',
-        patch: { calendars: { ...state.google.calendars, [googleMemberId]: resolvedCalendarId } },
+        patch: { calendars: { ...state.google.calendars, [targetGoogleMemberId]: resolvedCalendarId } },
       });
       dispatch({
         type: 'google/busy',
-        memberId: googleMemberId,
+        memberId: targetGoogleMemberId,
         blocks,
         rangeStart: rangeStart.toISOString(),
         rangeEnd: rangeEnd.toISOString(),
@@ -150,14 +159,14 @@ export function SettingsScreen() {
         accountName: account.name,
         accountPicture: account.picture,
       });
-      const name = members.find((member) => member.id === googleMemberId)?.name ?? '家人';
+      const name = members.find((member) => member.id === targetGoogleMemberId)?.name ?? t('common.memberFallback');
       toast(
         mode === 'refresh'
-          ? `已刷新 ${name} 的 Google 忙碌时间（${blocks.length} 段）`
-          : `已登录 ${account.email}，并同步 ${name} 的 ${blocks.length} 段忙碌时间`,
+          ? t('settings.toastRefreshed', { name, count: blocks.length })
+          : t('settings.toastSignedIn', { email: account.email, name, count: blocks.length }),
       );
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Google 登录失败，请稍后再试', 'error');
+      toast(error instanceof Error ? error.message : t('settings.toastGoogleFail'), 'error');
     } finally {
       setSyncing(false);
     }
@@ -165,27 +174,9 @@ export function SettingsScreen() {
 
   async function disconnectGoogle() {
     await revokeGoogleToken();
-    const connected = state.google.connectedMemberId;
-    const busyMeta = { ...state.google.busyMeta };
-    if (connected) delete busyMeta[connected];
-    const busy = state.google.busy.filter(
-      (block) => !(block.source === 'google' && (!connected || block.memberId === connected)),
-    );
-    dispatch({
-      type: 'settings/google',
-      patch: {
-        connectedMemberId: null,
-        account: null,
-        accountName: null,
-        accountPicture: null,
-        lastSyncAt: null,
-        busy,
-        busyMeta,
-        demoBusy: true,
-      },
-    });
+    dispatch({ type: 'google/disconnect' });
     setDisconnectConfirm(false);
-    toast('已退出 Google 账户', 'info');
+    toast(t('settings.toastSignedOut'), 'info');
   }
 
   function exportData() {
@@ -198,7 +189,7 @@ export function SettingsScreen() {
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-    toast('备份已下载');
+    toast(t('settings.toastExported'));
   }
 
   async function importData(file: File) {
@@ -206,37 +197,69 @@ export function SettingsScreen() {
       const text = await file.text();
       const imported = parseStateFile(text);
       dispatch({ type: 'state/replace', state: imported });
-      toast('家庭日程已导入');
+      toast(t('settings.toastImported'));
     } catch (error) {
-      toast(error instanceof Error ? error.message : '导入失败', 'error');
+      toast(error instanceof Error ? error.message : t('settings.toastImportFail'), 'error');
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   }
 
   function resetDemo() {
-    dispatch({ type: 'state/replace', state: createSeedState() });
+    dispatch({ type: 'state/replace', state: createSeedState(new Date(), locale) });
     setResetConfirm(false);
-    toast('已恢复为示例家庭', 'info');
+    toast(t('settings.toastResetDemo'), 'info');
   }
 
   return (
     <div className="page settings-page">
       <div className="settings-top">
-        <button type="button" className="icon-button" onClick={() => go(settingsReturn)} aria-label="返回">
+        <button type="button" className="icon-button" onClick={() => go(settingsReturn)} aria-label={t('settings.backAria')}>
           <ArrowLeft size={21} strokeWidth={2.3} />
         </button>
         <div>
-          <span className="eyebrow">SETTINGS</span>
-          <h1>把家调成喜欢的样子</h1>
-          <p className="page-sub">皮肤、家人、Google 日历，都只属于你们。</p>
+          <span className="eyebrow">{t('settings.eyebrow')}</span>
+          <h1>{t('settings.title')}</h1>
+          <p className="page-sub">{t('settings.sub')}</p>
         </div>
       </div>
 
       <div className="settings-grid">
+        <section className="panel settings-card settings-card--language" id="language">
+          <SectionHeader
+            icon={<Globe size={19} strokeWidth={2.2} />}
+            title={t('settings.languageTitle')}
+            note={t('settings.languageNote')}
+          />
+          <div className="language-choices" role="group" aria-label={t('settings.languageAria')}>
+            {LOCALES.map((item) => {
+              const active = locale === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`language-choice ${active ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setLocale(item.id);
+                    toast(t('settings.languageToast', { name: item.nativeName }));
+                  }}
+                  aria-pressed={active}
+                >
+                  <span>{item.nativeName}</span>
+                  {active && <Check size={14} strokeWidth={3} />}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         <section className="panel settings-card settings-card--appearance" id="appearance">
-          <SectionHeader icon={<Palette size={19} strokeWidth={2.2} />} title="皮肤" note="换一种心情。" />
-          <div className="skin-choices" role="group" aria-label="配色皮肤">
+          <SectionHeader
+            icon={<Palette size={19} strokeWidth={2.2} />}
+            title={t('settings.skinTitle')}
+            note={t('settings.skinNote')}
+          />
+          <div className="skin-choices" role="group" aria-label={t('settings.skinAria')}>
             {SKINS.map((skin) => {
               const active = state.skin === skin.id;
               return (
@@ -253,7 +276,7 @@ export function SettingsScreen() {
                     ))}
                   </span>
                   <span className="skin-choice-name">
-                    {skin.name}
+                    {t(`skin.${skin.id}.name` as MessageKey)}
                     {active && <Check size={13} strokeWidth={3} />}
                   </span>
                 </button>
@@ -264,41 +287,42 @@ export function SettingsScreen() {
           <div className="sticker-mode-row">
             <StickerFace emoji="🏕️" kindColor="#2FA8A0" size="sm" tilt={-5} />
             <div className="sticker-mode-copy">
-              <strong>贴纸玩心</strong>
-              <span>活动使用模切贴纸；表单里可以挑选。关掉就回到简洁文字卡。</span>
+              <strong>{t('settings.stickerTitle')}</strong>
+              <span>{t('settings.stickerDesc')}</span>
             </div>
             <button
               type="button"
               className={`switch ${state.stickerMode ? 'is-on' : ''}`}
               role="switch"
               aria-checked={state.stickerMode}
-              aria-label="贴纸玩心"
+              aria-label={t('settings.stickerTitle')}
               onClick={() => dispatch({ type: 'settings/stickers', value: !state.stickerMode })}
             >
               <span className="switch-knob" aria-hidden="true" />
-              {state.stickerMode ? '已开启' : '已关闭'}
+              {state.stickerMode ? t('settings.on') : t('settings.off')}
             </button>
           </div>
 
           <details className={`custom-theme ${state.skin === 'custom' ? 'is-active' : ''}`}>
             <summary>
-              <span>自定义配色</span>
-              <small>三种颜色，自动派生整套</small>
+              <span>{t('settings.customTheme')}</span>
+              <small>{t('settings.customThemeSub')}</small>
               <ChevronDown size={16} strokeWidth={2.2} className="disclosure-chevron" aria-hidden="true" />
             </summary>
             <div className="custom-theme-body">
               <div className="color-inputs">
                 {(
                   [
-                    { key: 'bg', label: '底色' },
-                    { key: 'primary', label: '主色' },
-                    { key: 'accent', label: '点缀' },
+                    { key: 'bg', labelKey: 'settings.colorBg' },
+                    { key: 'primary', labelKey: 'settings.colorPrimary' },
+                    { key: 'accent', labelKey: 'settings.colorAccent' },
                   ] as const
                 ).map((item) => {
                   const value = customBase[item.key];
+                  const label = t(item.labelKey);
                   return (
                     <label key={item.key} className="color-input">
-                      <span className="field-label">{item.label}</span>
+                      <span className="field-label">{label}</span>
                       <span className="color-input-control">
                         <input
                           type="color"
@@ -309,7 +333,7 @@ export function SettingsScreen() {
                               theme: { ...customBase, [item.key]: event.target.value },
                             })
                           }
-                          aria-label={`${item.label}颜色`}
+                          aria-label={t('settings.colorItemAria', { label })}
                         />
                         <code>{value.toUpperCase()}</code>
                       </span>
@@ -318,16 +342,25 @@ export function SettingsScreen() {
                 })}
               </div>
               <p className="custom-theme-hint">
-                当前：{state.skin === 'custom' ? '自定义配色' : skinById(state.skin).name}。改任意颜色会自动切到自定义。
+                {t('settings.customThemeHint', {
+                  name:
+                    state.skin === 'custom'
+                      ? t('settings.customTheme')
+                      : t(`skin.${skinById(state.skin).id}.name` as MessageKey),
+                })}
               </p>
             </div>
           </details>
         </section>
 
         <section className="panel settings-card" id="family">
-          <SectionHeader icon={<Users size={19} strokeWidth={2.2} />} title="家庭成员" note="颜色和头像会出现在每一张活动卡上。" />
+          <SectionHeader
+            icon={<Users size={19} strokeWidth={2.2} />}
+            title={t('settings.familyTitle')}
+            note={t('settings.familyNote')}
+          />
           <label className="field">
-            <span className="field-label">家庭名称</span>
+            <span className="field-label">{t('settings.familyNameLabel')}</span>
             <input
               className="input"
               value={state.familyName}
@@ -342,15 +375,17 @@ export function SettingsScreen() {
                 <div className="member-row-copy">
                   <strong>{member.name}</strong>
                   <span>
-                    {member.role === 'parent' ? '家长' : '孩子'}
-                    {member.birthday ? ` · 生日 ${formatMonthDay(member.birthday)}` : ''}
+                    {member.role === 'parent' ? t('common.parent') : t('common.child')}
+                    {member.birthday
+                      ? t('settings.memberBirthday', { date: formatMonthDay(member.birthday, locale) })
+                      : ''}
                   </span>
                 </div>
                 <button
                   type="button"
                   className="icon-button icon-button--small"
                   onClick={() => setEditingMember(member)}
-                  aria-label={`编辑 ${member.name}`}
+                  aria-label={t('settings.editMemberAria', { name: member.name })}
                 >
                   <Pencil size={16} strokeWidth={2.2} />
                 </button>
@@ -358,24 +393,24 @@ export function SettingsScreen() {
             ))}
           </div>
           <button type="button" className="button button--soft button--small add-member" onClick={() => setEditingMember('new')}>
-            <Plus size={16} strokeWidth={2.6} /> 添加一位家人
+            <Plus size={16} strokeWidth={2.6} /> {t('settings.addMember')}
           </button>
         </section>
 
         <section className="panel settings-card settings-card--google" id="google">
           <SectionHeader
             icon={<Link2 size={19} strokeWidth={2.2} />}
-            title="Google 日历"
-            note="家长用自己的 Gmail 登录；只读取忙碌/空闲。"
+            title={t('settings.googleTitle')}
+            note={t('settings.googleNote')}
           />
 
           <div className="google-form-row">
             <label className="field">
-              <span className="field-label">同步到哪位家长</span>
+              <span className="field-label">{t('settings.googleTargetLabel')}</span>
               <span className="select-wrap">
                 <select
                   className="input"
-                  value={googleMemberId}
+                  value={targetGoogleMemberId}
                   onChange={(event) => {
                     const id = event.target.value;
                     setGoogleMemberId(id);
@@ -393,22 +428,23 @@ export function SettingsScreen() {
               </span>
             </label>
             <label className="field">
-              <span className="field-label">Google 日历 ID</span>
+              <span className="field-label">{t('settings.googleCalendarIdLabel')}</span>
               <input
                 className="input"
                 value={calendarId}
                 onChange={(event) => setCalendarId(event.target.value)}
-                onBlur={() =>
+                onBlur={() => {
+                  if (!targetGoogleMemberId) return;
                   dispatch({
                     type: 'settings/google',
                     patch: {
                       calendars: {
                         ...state.google.calendars,
-                        [googleMemberId]: calendarId.trim() || 'primary',
+                        [targetGoogleMemberId]: calendarId.trim() || 'primary',
                       },
                     },
-                  })
-                }
+                  });
+                }}
                 placeholder="primary"
                 spellCheck={false}
               />
@@ -431,22 +467,25 @@ export function SettingsScreen() {
                   </span>
                 )}
                 <div className="google-account-copy">
-                  <strong>{activeGoogleAccount.name || 'Google 账户'}</strong>
+                  <strong>{activeGoogleAccount.name || t('settings.googleAccountFallback')}</strong>
                   <span>{activeGoogleAccount.email}</span>
                 </div>
-                <span className="google-account-badge">已登录</span>
+                <span className="google-account-badge">{t('settings.googleSignedBadge')}</span>
               </div>
               <p className="google-account-meta">
-                正在同步 <strong>{selectedGoogleMember?.name ?? '家长'}</strong>的{' '}
-                {calendarId.trim() || 'primary'} 日历
-                {activeBusyMeta?.updatedAt || state.google.lastSyncAt
-                  ? ` · ${new Date(activeBusyMeta?.updatedAt || state.google.lastSyncAt || '').toLocaleString('zh-CN', {
-                      month: 'numeric',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}`
-                  : ''}
+                {t('settings.googleSyncingLabel', {
+                  name: selectedGoogleMember?.name ?? t('common.parent'),
+                  calId: calendarId.trim() || 'primary',
+                  time:
+                    activeBusyMeta?.updatedAt || state.google.lastSyncAt
+                      ? ` · ${new Date(activeBusyMeta?.updatedAt || state.google.lastSyncAt || '').toLocaleString(bcp47, {
+                          month: 'numeric',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}`
+                      : '',
+                })}
               </p>
               <div className="google-account-actions">
                 <button
@@ -456,7 +495,7 @@ export function SettingsScreen() {
                   disabled={syncing}
                 >
                   <RefreshCw size={15} strokeWidth={2.4} className={syncing ? 'is-spinning' : ''} />
-                  {syncing ? '同步中…' : '刷新忙碌时间'}
+                  {syncing ? t('together.syncing') : t('settings.googleRefresh')}
                 </button>
                 <button
                   type="button"
@@ -464,16 +503,16 @@ export function SettingsScreen() {
                   onClick={() => connectGoogle('login')}
                   disabled={syncing}
                 >
-                  <LogIn size={15} strokeWidth={2.4} /> 切换账户
+                  <LogIn size={15} strokeWidth={2.4} /> {t('settings.googleSwitchAccount')}
                 </button>
                 {disconnectConfirm ? (
                   <span className="inline-confirm">
-                    会清掉这台设备上缓存的忙碌时间。
+                    {t('settings.googleDisconnectWarn')}
                     <button type="button" className="text-button text-button--danger" onClick={disconnectGoogle}>
-                      退出
+                      {t('settings.googleSignOutAction')}
                     </button>
                     <button type="button" className="text-button" onClick={() => setDisconnectConfirm(false)}>
-                      取消
+                      {t('common.cancel')}
                     </button>
                   </span>
                 ) : (
@@ -482,7 +521,7 @@ export function SettingsScreen() {
                     className="text-button text-button--danger"
                     onClick={() => setDisconnectConfirm(true)}
                   >
-                    <LogOut size={14} strokeWidth={2.3} /> 退出登录
+                    <LogOut size={14} strokeWidth={2.3} /> {t('settings.googleSignOut')}
                   </button>
                 )}
               </div>
@@ -492,9 +531,9 @@ export function SettingsScreen() {
               <div className="google-login-head">
                 <span className="google-g" aria-hidden="true">G</span>
                 <div>
-                  <strong>使用 Gmail 账户登录</strong>
+                  <strong>{t('settings.googleLoginTitle')}</strong>
                   <span>
-                    为 {selectedGoogleMember?.name ?? '家长'} 读取 Google 主日历的忙碌/空闲时间。
+                    {t('settings.googleLoginDesc', { name: selectedGoogleMember?.name ?? t('common.parent') })}
                   </span>
                 </div>
               </div>
@@ -509,19 +548,26 @@ export function SettingsScreen() {
                 ) : (
                   <LogIn size={16} strokeWidth={2.4} />
                 )}
-                {syncing ? '等待 Google 登录…' : isNative ? '请在网页版登录' : '使用 Google 账户登录'}
+                {syncing
+                  ? t('settings.googleWaitBtn')
+                  : isNative
+                    ? t('settings.googleNativeBtn')
+                    : t('settings.googleLoginBtn')}
               </button>
               {!configuredClientId && (
                 <p className="google-hint">
-                  <strong>只差管理员做一次配置。</strong> 普通家人只需要 Gmail，不需要 Google Cloud
-                  账号；由应用管理员在下方「Google 登录配置」粘贴一次 OAuth Client ID，或在部署时设置
-                  <code> VITE_GOOGLE_CLIENT_ID</code> 即可。
+                  <strong>{t('settings.googleNeedClientHintPrefix')}</strong>
+                  {t('settings.googleNeedClientHintBody')}
+                  <code>VITE_GOOGLE_CLIENT_ID</code>
+                  {t('settings.googleNeedClientHintSuffix')}
                 </p>
               )}
-              {connectedGoogleMember && connectedGoogleMember.id !== googleMemberId && (
+              {connectedGoogleMember && connectedGoogleMember.id !== targetGoogleMemberId && (
                 <p className="google-hint">
-                  这台设备上一次登录的是 {connectedGoogleMember.name}。为{' '}
-                  {selectedGoogleMember?.name ?? '另一位家长'} 登录时会打开账户选择。
+                  {t('settings.googleSwitchHint', {
+                    prev: connectedGoogleMember.name,
+                    next: selectedGoogleMember?.name ?? t('common.parent'),
+                  })}
                 </p>
               )}
             </div>
@@ -530,7 +576,7 @@ export function SettingsScreen() {
           {isNative && (
             <p className="privacy-line">
               <ShieldCheck size={14} strokeWidth={2.2} />
-              原生 App 内暂不弹出 Google 登录；请先在网页/PWA 登录，忙碌区间会通过家庭同步到达这台设备。
+              {t('settings.googleNativeNote')}
             </p>
           )}
 
@@ -540,32 +586,32 @@ export function SettingsScreen() {
                 <Avatar member={member} size="xs" />
                 <span>{member.name}</span>
                 <em className={synced ? 'is-on' : ''}>
-                  {synced ? `已同步 ${meta ? new Date(meta.updatedAt).toLocaleDateString('zh-CN') : ''}` : '未同步'}
+                  {synced
+                    ? t('settings.googleSyncedAt', {
+                        date: meta ? new Date(meta.updatedAt).toLocaleDateString(bcp47) : '',
+                      })
+                    : t('settings.googleNotSynced')}
                 </em>
               </div>
             ))}
           </div>
 
           <details className="help-details" ref={googleConfigRef}>
-            <summary>Google 登录配置（管理员一次性设置）</summary>
+            <summary>{t('settings.googleConfigSummary')}</summary>
+            <p className="settings-note">{t('settings.googleConfigP1')}</p>
             <p className="settings-note">
-              普通家人不需要 Google Cloud，只需要 Gmail。应用管理员注册一次 OAuth Web Client ID
-              即可；这是 Google 要求应用出示的身份，免费且不需要绑定信用卡。
-            </p>
-            <p className="settings-note">
-              部署到 GitHub Pages 时，可在仓库 Variables 中设置 <code>GOOGLE_CLIENT_ID</code>；
-              也可以直接粘贴到这里。完整步骤见
+              {t('settings.googleConfigP2')}{' '}
               <a
                 className="text-button"
                 href="https://github.com/lulgabc/PeleMele/blob/main/docs/GOOGLE_SETUP.md"
                 target="_blank"
                 rel="noreferrer"
               >
-                5 分钟配置指南 <ExternalLink size={13} strokeWidth={2.3} />
+                {t('settings.googleConfigGuide')} <ExternalLink size={13} strokeWidth={2.3} />
               </a>
             </p>
             <label className="field">
-              <span className="field-label">OAuth Client ID</span>
+              <span className="field-label">{t('settings.googleClientIdLabel')}</span>
               <input
                 className="input"
                 value={state.google.clientId}
@@ -578,14 +624,14 @@ export function SettingsScreen() {
               />
             </label>
             {DEFAULT_GOOGLE_CLIENT_ID && (
-              <p className="google-hint">部署环境已配置 Client ID；这里的值会覆盖环境配置。</p>
+              <p className="google-hint">{t('settings.googleEnvOverride')}</p>
             )}
             <ol>
-              <li>在 Google Cloud Console 新建项目，启用 <strong>Google Calendar API</strong>。</li>
-              <li>配置 OAuth 同意屏幕（External），把家人加入 Test users。</li>
-              <li>创建 OAuth Client ID，类型选 <strong>Web application</strong>。</li>
-              <li>Authorized JavaScript origins 添加 `http://localhost:5173` 和 `https://lulgabc.github.io`。</li>
-              <li>登录后每位家长可以各自选择自己的 Gmail 账户；只申请账户资料和 `calendar.freebusy`。</li>
+              <li>{t('settings.googleStep1')}</li>
+              <li>{t('settings.googleStep2')}</li>
+              <li>{t('settings.googleStep3')}</li>
+              <li>{t('settings.googleStep4')}</li>
+              <li>{t('settings.googleStep5')}</li>
             </ol>
             <a
               className="text-button"
@@ -593,26 +639,29 @@ export function SettingsScreen() {
               target="_blank"
               rel="noreferrer"
             >
-              打开 Google Cloud Console <ExternalLink size={14} strokeWidth={2.3} />
+              {t('settings.googleOpenConsole')} <ExternalLink size={14} strokeWidth={2.3} />
             </a>
           </details>
           <p className="privacy-line">
             <ShieldCheck size={14} strokeWidth={2.2} />
-            账户名称/邮箱/头像仅用于显示登录状态；Google 日历只读忙碌/空闲，不读取事件标题、地点或参与者。
-            access token 只存在本次浏览会话，不会写进备份或同步数据。
+            {t('settings.googlePrivacy')}
           </p>
         </section>
 
         <SyncSettings />
 
         <section className="panel settings-card" id="data">
-          <SectionHeader icon={<Info size={19} strokeWidth={2.2} />} title="数据与隐私" note="没有账号，默认只在本机。" />
+          <SectionHeader
+            icon={<Info size={19} strokeWidth={2.2} />}
+            title={t('settings.dataTitle')}
+            note={t('settings.dataNote')}
+          />
           <div className="data-actions">
             <button type="button" className="button button--soft" onClick={exportData}>
-              <Download size={16} strokeWidth={2.4} /> 导出备份
+              <Download size={16} strokeWidth={2.4} /> {t('settings.exportBackup')}
             </button>
             <button type="button" className="button button--soft" onClick={() => fileInputRef.current?.click()}>
-              <Upload size={16} strokeWidth={2.4} /> 导入备份
+              <Upload size={16} strokeWidth={2.4} /> {t('settings.importBackup')}
             </button>
             <input
               ref={fileInputRef}
@@ -625,23 +674,21 @@ export function SettingsScreen() {
               }}
             />
           </div>
-          <p className="settings-note">
-            备份是一个 JSON 文件，包含家庭成员、活动和 Google 账户显示信息，不包含 Google token。可以 AirDrop、微信或邮件发给家人。
-          </p>
+          <p className="settings-note">{t('settings.dataBackupNote')}</p>
           <div className="reset-row">
             {resetConfirm ? (
               <span className="inline-confirm">
-                会覆盖当前数据，确定吗？
+                {t('settings.resetConfirm')}
                 <button type="button" className="text-button text-button--danger" onClick={resetDemo}>
-                  恢复示例
+                  {t('settings.resetAction')}
                 </button>
                 <button type="button" className="text-button" onClick={() => setResetConfirm(false)}>
-                  取消
+                  {t('common.cancel')}
                 </button>
               </span>
             ) : (
               <button type="button" className="text-button text-button--danger" onClick={() => setResetConfirm(true)}>
-                <Trash2 size={14} strokeWidth={2.3} /> 恢复为示例家庭
+                <Trash2 size={14} strokeWidth={2.3} /> {t('settings.resetTrigger')}
               </button>
             )}
           </div>
@@ -649,16 +696,12 @@ export function SettingsScreen() {
 
         <section className="panel settings-card settings-card--about" id="about">
           <BrandLockup compact />
-          <p>
-            PeleMele 是一个轻量、无账号的家庭共享日历。Web / iOS / Android 共用同一份故事。
-          </p>
-          <p className="settings-note">
-            安装到手机：浏览器菜单里选择“安装应用”或“添加到主屏幕”。iOS Safari 在分享菜单里。
-          </p>
+          <p>{t('settings.aboutDesc')}</p>
+          <p className="settings-note">{t('settings.aboutInstall')}</p>
           <div className="about-meta">
             <span>v0.1.0</span>
             <span>·</span>
-            <span>为 3–5 口之家设计</span>
+            <span>{t('settings.aboutAudience')}</span>
             <span>·</span>
             <span>Made with warm colors</span>
           </div>

@@ -2,6 +2,7 @@ import { addMonths, isSameWeek, startOfDay } from 'date-fns';
 import type { CSSProperties } from 'react';
 import { CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatMonthYear, isToday, monthWeeks } from '../lib/dates';
+import { useI18n } from '../lib/i18n';
 import { eventsForDay, eventsInRange } from '../lib/selectors';
 import { kindMeta } from '../lib/types';
 import { useFamily } from '../state/FamilyContext';
@@ -12,6 +13,7 @@ import { StickerFace } from '../components/StickerFace';
 export function MonthScreen() {
   const { state } = useFamily();
   const { monthAnchor, setMonthAnchor, openDay, openCreate, openEdit } = useUI();
+  const { locale, t } = useI18n();
   const weeks = monthWeeks(monthAnchor);
   const monthStart = new Date(monthAnchor.getFullYear(), monthAnchor.getMonth(), 1);
   const monthEnd = new Date(monthAnchor.getFullYear(), monthAnchor.getMonth() + 1, 0);
@@ -28,12 +30,12 @@ export function MonthScreen() {
     <div className="page month-page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">MONTH GARDEN</span>
-          <h1>{formatMonthYear(monthAnchor)}</h1>
+          <span className="eyebrow">{t('month.eyebrow')}</span>
+          <h1>{formatMonthYear(monthAnchor, locale)}</h1>
           <p className="page-sub">
-            {monthEvents.length} 个活动
-            {birthdayCount > 0 ? ` · ${birthdayCount} 个生日` : ''}
-            {tripCount > 0 ? ` · ${tripCount} 次出行` : ''}
+            {t('month.eventsCount', { count: monthEvents.length })}
+            {birthdayCount > 0 ? t('month.birthdaysCount', { count: birthdayCount }) : ''}
+            {tripCount > 0 ? t('month.tripsCount', { count: tripCount }) : ''}
           </p>
         </div>
         <div className="head-actions">
@@ -41,18 +43,18 @@ export function MonthScreen() {
             type="button"
             className="icon-button"
             onClick={() => setMonthAnchor(addMonths(monthAnchor, -1))}
-            aria-label="上个月"
+            aria-label={t('month.prevAria')}
           >
             <ChevronLeft size={20} strokeWidth={2.4} />
           </button>
           <button type="button" className="button button--soft button--small" onClick={() => setMonthAnchor(new Date())}>
-            这个月
+            {t('month.thisMonth')}
           </button>
           <button
             type="button"
             className="icon-button"
             onClick={() => setMonthAnchor(addMonths(monthAnchor, 1))}
-            aria-label="下个月"
+            aria-label={t('month.nextAria')}
           >
             <ChevronRight size={20} strokeWidth={2.4} />
           </button>
@@ -60,7 +62,7 @@ export function MonthScreen() {
             type="button"
             className="icon-button"
             onClick={() => openCreate({ date: addDate })}
-            aria-label="添加活动"
+            aria-label={t('nav.addEvent')}
           >
             <CalendarPlus size={19} strokeWidth={2.3} />
           </button>
@@ -102,7 +104,7 @@ export function MonthScreen() {
                               type="button"
                               className="month-sticker-button"
                               onClick={() => openEdit(event.id)}
-                              aria-label={`编辑 ${event.title}`}
+                              aria-label={t('month.editAria', { title: event.title })}
                             >
                               <StickerFace
                                 emoji={event.sticker ?? kindMeta(event.kind).emoji}
@@ -150,7 +152,7 @@ export function MonthScreen() {
         })}
       </div>
 
-      <p className="month-hint">点任意一天，查看当天安排。</p>
+      <p className="month-hint">{t('month.hint')}</p>
     </div>
   );
 }

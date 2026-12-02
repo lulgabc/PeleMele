@@ -7,10 +7,11 @@ import {
   formatMonthDay,
   formatTime,
   greeting,
+  weekdayFull,
   weekdayIndex,
-  WEEKDAY_FULL,
   weekDays,
 } from '../lib/dates';
+import { useI18n } from '../lib/i18n';
 import type { CommonWindow } from '../lib/availability';
 import { kindMeta } from '../lib/types';
 import {
@@ -32,6 +33,7 @@ import { stickerFor } from '../lib/stickers';
 export function TodayScreen() {
   const { state } = useFamily();
   const { go, openCreate, openEdit } = useUI();
+  const { locale, t } = useI18n();
   const now = new Date();
   const todayEvents = eventsForDay(state, now);
   const highlight = nextHighlight(state, now);
@@ -57,35 +59,37 @@ export function TodayScreen() {
         <span className="hero-blob" aria-hidden="true" />
         <div className="hero-copy">
           <span className="eyebrow eyebrow--strong">
-            {WEEKDAY_FULL[weekdayIndex(now)]} · {formatMonthDay(now)}
+            {weekdayFull(weekdayIndex(now), locale)} · {formatMonthDay(now, locale)}
           </span>
           <h1>
-            {greeting(now)}，<br />
+            {greeting(now, locale)}
+            {locale === 'zh' || locale === 'ja' ? '，' : ','}
+            <br />
             <span className="hero-family">{state.familyName}</span>
             <Doodle variant="star" className="hero-spark" />
           </h1>
           <p className="hero-sub">
             {todayEvents.length > 0
-              ? `今天有 ${todayEvents.length} 件小事，慢慢来。`
-              : '今天留白，正好去公园走走。'}
+              ? t('today.subWithEvents', { count: todayEvents.length })
+              : t('today.subEmpty')}
           </p>
           <div className="hero-actions">
             <button type="button" className="button button--primary" onClick={() => openCreate({ date: now })}>
               <CalendarPlus size={17} strokeWidth={2.5} />
-              安排一件事
+              {t('today.planOne')}
             </button>
             <button type="button" className="button button--ghost" onClick={() => go('together')}>
-              找共同空闲
+              {t('today.findTogether')}
               <ArrowRight size={16} strokeWidth={2.4} />
             </button>
           </div>
           <div className="hero-meta">
-            <span>{weekEventCount} 个本周活动</span>
+            <span>{t('today.weekEvents', { count: weekEventCount })}</span>
             <span className="meta-sep" aria-hidden="true" />
-            <span>{thisWeekSlots} 段合拍空档</span>
+            <span>{t('today.weekSlots', { count: thisWeekSlots })}</span>
             {state.isSample && (
               <button type="button" className="hero-sample" onClick={() => go('settings')}>
-                示例家庭 · 换成我家
+                {t('today.sampleBadge')}
               </button>
             )}
           </div>
@@ -95,7 +99,7 @@ export function TodayScreen() {
           {highlight ? (
             <button type="button" className="highlight-card" onClick={() => openEdit(highlight.id)}>
               <span className="highlight-label">
-                <Sparkles size={14} strokeWidth={2.4} /> 下一件值得期待的事
+                <Sparkles size={14} strokeWidth={2.4} /> {t('today.nextHighlight')}
               </span>
               <span
                 className="highlight-emoji"
@@ -105,13 +109,13 @@ export function TodayScreen() {
                 {state.stickerMode ? stickerFor(highlight, kindMeta(highlight.kind).emoji) : kindMeta(highlight.kind).emoji}
               </span>
               <span className="highlight-title">{highlight.title}</span>
-              <span className="highlight-when">{formatEventWhen(highlight, now)}</span>
+              <span className="highlight-when">{formatEventWhen(highlight, now, locale)}</span>
               <span className="highlight-foot">
-                <span className="highlight-countdown">{formatCountdown(highlight, now)}</span>
+                <span className="highlight-countdown">{formatCountdown(highlight, now, locale)}</span>
                 {highlightAllFamily ? (
                   <span className="event-family">
                     <Users size={13} strokeWidth={2.2} aria-hidden="true" />
-                    全家
+                    {t('common.family')}
                   </span>
                 ) : (
                   <AvatarStack members={highlightMembers} size="xs" max={3} />
@@ -120,11 +124,11 @@ export function TodayScreen() {
             </button>
           ) : (
             <div className="highlight-card highlight-card--empty">
-              <span className="highlight-label">日历还很空</span>
-              <span className="highlight-title">计划一次小出走</span>
-              <p>周末去河边，或者只是楼下的冰淇淋。</p>
+              <span className="highlight-label">{t('today.emptyCalendarLabel')}</span>
+              <span className="highlight-title">{t('today.emptyCalendarTitle')}</span>
+              <p>{t('today.emptyCalendarDesc')}</p>
               <button type="button" className="button button--soft" onClick={() => openCreate({ date: addDays(now, 2) })}>
-                开始计划
+                {t('today.startPlanning')}
               </button>
             </div>
           )}
@@ -134,9 +138,9 @@ export function TodayScreen() {
       <div className="today-grid">
         <section className="panel panel--timeline">
           <SectionHead
-            title={todayEvents.length > 0 ? '今天的时间线' : '今天，留白'}
+            title={todayEvents.length > 0 ? t('today.timelineTitle') : t('today.timelineBlankTitle')}
             action={
-              <button type="button" className="icon-button" onClick={() => openCreate({ date: now })} aria-label="添加今天的活动">
+              <button type="button" className="icon-button" onClick={() => openCreate({ date: now })} aria-label={t('today.addTodayAria')}>
                 <CalendarPlus size={19} strokeWidth={2.3} />
               </button>
             }
@@ -145,9 +149,9 @@ export function TodayScreen() {
             <Timeline events={todayEvents} day={now} onEventClick={openEdit} />
           ) : (
             <EmptyState
-              title="今天没有安排"
-              description="空白也是行程的一部分。要不要留一点给临时起意？"
-              actionLabel="加一件小事"
+              title={t('today.emptyTitle')}
+              description={t('today.emptyDesc')}
+              actionLabel={t('today.emptyAction')}
               onAction={() => openCreate({ date: now })}
             />
           )}
@@ -170,32 +174,36 @@ function SharedWindowCard({
   parents: ReturnType<typeof activeMembers>;
   onOpen: () => void;
 }) {
+  const { locale, t } = useI18n();
   return (
     <section className="panel shared-card">
-      <h2>合拍时刻</h2>
+      <h2>{t('today.sharedTitle')}</h2>
       {window ? (
         <>
           <p className="shared-when">
-            {formatMonthDay(new Date(window.start))} · {WEEKDAY_FULL[weekdayIndex(new Date(window.start))]}
+            {formatMonthDay(new Date(window.start), locale)} · {weekdayFull(weekdayIndex(new Date(window.start)), locale)}
           </p>
           <p className="shared-time">
             {formatTime(new Date(window.start))} – {formatTime(new Date(window.end))}
           </p>
           <p className="shared-duration">
-            {parents.map((parent) => parent.name).join(' 和 ')} 都有 {formatDuration(window.durationMin)}
+            {t('today.sharedBothFree', {
+              names: parents.map((parent) => parent.name).join(t('common.andJoin')),
+              duration: formatDuration(window.durationMin, locale),
+            })}
           </p>
           <div className="shared-foot">
             <AvatarStack members={parents} size="sm" />
             <button type="button" className="button button--primary button--small" onClick={onOpen}>
-              安排一下
+              {t('today.sharedArrange')}
             </button>
           </div>
         </>
       ) : (
         <>
-          <p className="shared-empty">还没有找到共同的空档。</p>
+          <p className="shared-empty">{t('today.sharedEmpty')}</p>
           <button type="button" className="button button--soft button--small" onClick={onOpen}>
-            去合拍看看
+            {t('today.sharedGo')}
           </button>
         </>
       )}

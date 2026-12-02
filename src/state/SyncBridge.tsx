@@ -18,14 +18,21 @@ export function SyncBridge() {
     if (!config.enabled || running.current) return;
     if (validateSyncConfig(config)) return;
     running.current = true;
+    const startedState = stateRef.current;
     try {
-      const result = await syncNow(config, stateRef.current);
+      const result = await syncNow(config, startedState);
       const saved = { ...config, lastSyncAt: new Date().toISOString(), revision: result.revision };
       saveSyncConfig(saved);
-      if (JSON.stringify(result.state) !== JSON.stringify(stateRef.current)) {
-        dispatch({ type: 'state/replace', state: result.state });
+      const editedDuringSync = stateRef.current !== startedState;
+      if (editedDuringSync) {
+        lastPushed.current = '';
+        dispatch({ type: 'state/merge', state: result.state });
+      } else {
+        lastPushed.current = JSON.stringify(result.state);
+        if (JSON.stringify(result.state) !== JSON.stringify(startedState)) {
+          dispatch({ type: 'state/replace', state: result.state });
+        }
       }
-      lastPushed.current = JSON.stringify(result.state);
     } catch {
       // Offline or the server is down. Keep working locally.
     } finally {

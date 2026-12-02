@@ -15,9 +15,22 @@ import {
   startOfWeek,
 } from 'date-fns';
 import type { FamilyEvent } from './types';
+import { getBcp47, getLocale, t, type Locale, type MessageKey } from './i18n';
 
 export const WEEKDAY_MON = ['一', '二', '三', '四', '五', '六', '日'];
 export const WEEKDAY_FULL = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+export function weekdayShort(index: number, locale: Locale = getLocale()): string {
+  return t(`date.weekdayShort.${index}` as MessageKey, undefined, locale);
+}
+
+export function weekdayFull(index: number, locale: Locale = getLocale()): string {
+  return t(`date.weekdayFull.${index}` as MessageKey, undefined, locale);
+}
+
+function capitalize(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
 
 export function uid(prefix = 'x'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-4)}`;
@@ -75,55 +88,73 @@ export function formatTime(value: string | Date): string {
   return format(d, 'HH:mm');
 }
 
-export function formatMonthDay(date: Date | string): string {
+export function formatMonthDay(date: Date | string, locale: Locale = getLocale()): string {
   const d = typeof date === 'string' ? parseISO(date) : date;
-  return format(d, 'M月d日');
+  if (locale === 'zh' || locale === 'ja') return format(d, 'M月d日');
+  return new Intl.DateTimeFormat(getBcp47(locale), { month: 'short', day: 'numeric' }).format(d);
 }
 
-export function formatMonth(date: Date): string {
-  return `${date.getMonth() + 1} 月`;
+export function formatMonth(date: Date, locale: Locale = getLocale()): string {
+  if (locale === 'zh') return `${date.getMonth() + 1} 月`;
+  if (locale === 'ja') return `${date.getMonth() + 1}月`;
+  return capitalize(new Intl.DateTimeFormat(getBcp47(locale), { month: 'short' }).format(date));
 }
 
-export function formatMonthYear(date: Date): string {
-  return `${date.getFullYear()} 年 ${date.getMonth() + 1} 月`;
+export function formatMonthYear(date: Date, locale: Locale = getLocale()): string {
+  if (locale === 'zh') return `${date.getFullYear()} 年 ${date.getMonth() + 1} 月`;
+  if (locale === 'ja') return `${date.getFullYear()}年${date.getMonth() + 1}月`;
+  return capitalize(new Intl.DateTimeFormat(getBcp47(locale), { month: 'long', year: 'numeric' }).format(date));
 }
 
-export function formatWeekRange(anchor: Date): string {
+export function formatWeekRange(anchor: Date, locale: Locale = getLocale()): string {
   const days = weekDays(anchor);
   const first = days[0]!;
   const last = days[6]!;
-  if (first.getMonth() === last.getMonth()) {
-    return `${first.getMonth() + 1} 月 ${first.getDate()} – ${last.getDate()} 日`;
+  if (locale === 'zh') {
+    if (first.getMonth() === last.getMonth()) {
+      return `${first.getMonth() + 1} 月 ${first.getDate()} – ${last.getDate()} 日`;
+    }
+    return `${first.getMonth() + 1} 月 ${first.getDate()} 日 – ${last.getMonth() + 1} 月 ${last.getDate()} 日`;
   }
-  return `${first.getMonth() + 1} 月 ${first.getDate()} 日 – ${last.getMonth() + 1} 月 ${last.getDate()} 日`;
+  if (locale === 'ja') {
+    if (first.getMonth() === last.getMonth()) {
+      return `${first.getMonth() + 1}月${first.getDate()}日 – ${last.getDate()}日`;
+    }
+    return `${first.getMonth() + 1}月${first.getDate()}日 – ${last.getMonth() + 1}月${last.getDate()}日`;
+  }
+  const fmt = new Intl.DateTimeFormat(getBcp47(locale), { month: 'short', day: 'numeric' });
+  if (typeof fmt.formatRange === 'function') {
+    return fmt.formatRange(first, last);
+  }
+  return `${fmt.format(first)} – ${fmt.format(last)}`;
 }
 
-export function greeting(now = new Date()): string {
+export function greeting(now = new Date(), locale: Locale = getLocale()): string {
   const h = now.getHours();
-  if (h < 5) return '夜深了';
-  if (h < 11) return '早上好';
-  if (h < 14) return '中午好';
-  if (h < 18) return '下午好';
-  return '晚上好';
+  if (h < 5) return t('date.greeting.night', undefined, locale);
+  if (h < 11) return t('date.greeting.morning', undefined, locale);
+  if (h < 14) return t('date.greeting.noon', undefined, locale);
+  if (h < 18) return t('date.greeting.afternoon', undefined, locale);
+  return t('date.greeting.evening', undefined, locale);
 }
 
-export function relativeDayLabel(target: Date, now = new Date()): string {
+export function relativeDayLabel(target: Date, now = new Date(), locale: Locale = getLocale()): string {
   const diff = differenceInCalendarDays(startOfDay(target), startOfDay(now));
-  if (diff === 0) return '今天';
-  if (diff === 1) return '明天';
-  if (diff === 2) return '后天';
-  if (diff === -1) return '昨天';
-  if (diff > 2 && diff < 7) return `${diff} 天后`;
-  return formatMonthDay(target);
+  if (diff === 0) return t('date.today', undefined, locale);
+  if (diff === 1) return t('date.tomorrow', undefined, locale);
+  if (diff === 2) return t('date.dayAfterTomorrow', undefined, locale);
+  if (diff === -1) return t('date.yesterday', undefined, locale);
+  if (diff > 2 && diff < 7) return t('date.daysLater', { n: diff }, locale);
+  return formatMonthDay(target, locale);
 }
 
-export function countdownLabel(target: Date, now = new Date()): string {
+export function countdownLabel(target: Date, now = new Date(), locale: Locale = getLocale()): string {
   const diff = differenceInCalendarDays(startOfDay(target), startOfDay(now));
-  if (diff <= 0) return '就是今天';
-  if (diff === 1) return '明天见';
-  if (diff < 7) return `还有 ${diff} 天`;
-  if (diff < 30) return `还有 ${Math.ceil(diff / 7)} 周`;
-  return `还有 ${Math.round(diff / 30)} 个月`;
+  if (diff <= 0) return t('date.countdown.today', undefined, locale);
+  if (diff === 1) return t('date.countdown.tomorrow', undefined, locale);
+  if (diff < 7) return t('date.countdown.days', { n: diff }, locale);
+  if (diff < 30) return t('date.countdown.weeks', { n: Math.ceil(diff / 7) }, locale);
+  return t('date.countdown.months', { n: Math.round(diff / 30) }, locale);
 }
 
 export function eventStart(event: FamilyEvent): Date {
@@ -151,30 +182,36 @@ export function eventsOnDay(events: FamilyEvent[], day: Date): FamilyEvent[] {
     });
 }
 
-export function formatEventWhen(event: FamilyEvent, now = new Date()): string {
+export function formatEventWhen(event: FamilyEvent, now = new Date(), locale: Locale = getLocale()): string {
   const start = eventStart(event);
   const end = eventEnd(event);
-  const dayLabel = isToday(start, now) ? '今天' : `${formatMonthDay(start)} ${WEEKDAY_FULL[weekdayIndex(start)]}`;
+  const dayLabel = isToday(start, now)
+    ? t('date.today', undefined, locale)
+    : `${formatMonthDay(start, locale)} ${weekdayFull(weekdayIndex(start), locale)}`;
   if (event.allDay) {
     const lastDay = addDays(startOfDay(end), end.getTime() === startOfDay(end).getTime() ? -1 : 0);
     if (differenceInCalendarDays(lastDay, start) > 0) {
-      return `${formatMonthDay(start)} – ${formatMonthDay(lastDay)} · 全天`;
+      return t(
+        'date.allDayRange',
+        { start: formatMonthDay(start, locale), end: formatMonthDay(lastDay, locale) },
+        locale,
+      );
     }
-    return `${dayLabel} · 全天`;
+    return t('date.allDaySingle', { day: dayLabel }, locale);
   }
-  return `${dayLabel} ${formatTime(start)}–${formatTime(end)}`;
+  return t('date.eventTimeRange', { day: dayLabel, start: formatTime(start), end: formatTime(end) }, locale);
 }
 
-export function formatCountdown(event: FamilyEvent, now = new Date()): string {
+export function formatCountdown(event: FamilyEvent, now = new Date(), locale: Locale = getLocale()): string {
   const start = eventStart(event);
-  if (isBefore(start, now) && isAfter(eventEnd(event), now)) return '正在进行';
-  return countdownLabel(start, now);
+  if (isBefore(start, now) && isAfter(eventEnd(event), now)) return t('date.ongoing', undefined, locale);
+  return countdownLabel(start, now, locale);
 }
 
-export function formatDuration(minutes: number): string {
-  if (minutes < 60) return `${Math.round(minutes)} 分钟`;
+export function formatDuration(minutes: number, locale: Locale = getLocale()): string {
+  if (minutes < 60) return t('date.durationMinutes', { n: Math.round(minutes) }, locale);
   const hours = minutes / 60;
-  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} 小时`;
+  return t('date.durationHours', { n: Number.isInteger(hours) ? hours : hours.toFixed(1) }, locale);
 }
 
 export function minutesBetween(start: string | Date, end: string | Date): number {

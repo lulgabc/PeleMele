@@ -11,10 +11,11 @@ import {
   formatMonthDay,
   formatWeekRange,
   isToday,
+  weekdayFull,
   weekdayIndex,
-  WEEKDAY_FULL,
   weekDays,
 } from '../lib/dates';
+import { useI18n } from '../lib/i18n';
 import { useFamily } from '../state/FamilyContext';
 import { useUI } from '../state/UIContext';
 import { EmptyState } from '../components/Bits';
@@ -24,6 +25,7 @@ import { Timeline } from '../components/Timeline';
 export function WeekScreen() {
   const { state } = useFamily();
   const { weekDay, selectWeekDay, openCreate, openEdit } = useUI();
+  const { locale, t } = useI18n();
   const days = weekDays(weekDay);
   const selectedEvents = eventsForDay(state, weekDay);
   const rangeStart = days[0]!;
@@ -39,16 +41,16 @@ export function WeekScreen() {
     <div className="page week-page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">WEEK {getISOWeek(weekDay)}</span>
-          <h1>这一周的节奏</h1>
-          <p className="page-sub">{formatWeekRange(weekDay)}</p>
+          <span className="eyebrow">{t('week.eyebrow', { week: getISOWeek(weekDay) })}</span>
+          <h1>{t('week.title')}</h1>
+          <p className="page-sub">{formatWeekRange(weekDay, locale)}</p>
         </div>
         <div className="head-actions">
           <button
             type="button"
             className="icon-button"
             onClick={() => selectWeekDay(addDays(weekDay, -7))}
-            aria-label="上一周"
+            aria-label={t('week.prevAria')}
           >
             <ChevronLeft size={20} strokeWidth={2.4} />
           </button>
@@ -57,13 +59,13 @@ export function WeekScreen() {
             className="button button--soft button--small"
             onClick={() => selectWeekDay(new Date())}
           >
-            今天
+            {t('date.today')}
           </button>
           <button
             type="button"
             className="icon-button"
             onClick={() => selectWeekDay(addDays(weekDay, 7))}
-            aria-label="下一周"
+            aria-label={t('week.nextAria')}
           >
             <ChevronRight size={20} strokeWidth={2.4} />
           </button>
@@ -71,7 +73,7 @@ export function WeekScreen() {
             type="button"
             className="icon-button"
             onClick={() => openCreate({ date: weekDay })}
-            aria-label="添加活动"
+            aria-label={t('nav.addEvent')}
           >
             <CalendarPlus size={19} strokeWidth={2.3} />
           </button>
@@ -81,17 +83,13 @@ export function WeekScreen() {
       <WeekWave days={days} selected={weekDay} eventsForDay={(day) => eventsForDay(state, day)} onSelect={selectWeekDay} />
 
       <div className="week-summary">
-        <span>
-          <strong>{weekEvents.length}</strong> 个活动
-        </span>
+        <span>{t('week.eventsCount', { count: weekEvents.length })}</span>
         <span className="summary-sep" aria-hidden="true" />
-        <span>
-          <strong>{slots.length}</strong> 段合拍空档
-        </span>
+        <span>{t('week.slotsCount', { count: slots.length })}</span>
         {busy && (
           <span className="week-summary-muted">
             <i style={{ background: busy.member.color }} aria-hidden="true" />
-            {busy.member.name} 最忙
+            {t('week.busiest', { name: busy.member.name })}
           </span>
         )}
       </div>
@@ -99,11 +97,14 @@ export function WeekScreen() {
       <section className={`day-canvas ${isToday(weekDay) ? 'is-today' : ''}`}>
         <div className="day-canvas-head">
           <div className="day-hero-date" aria-hidden="true">
-            <span>{WEEKDAY_FULL[weekdayIndex(weekDay)]}</span>
+            <span>{weekdayFull(weekdayIndex(weekDay), locale)}</span>
             <strong>{weekDay.getDate()}</strong>
           </div>
           <div className="day-canvas-copy">
-            <h2>{formatMonthDay(weekDay)} · {selectedEvents.length > 0 ? `${selectedEvents.length} 件事` : '留白'}</h2>
+            <h2>
+              {formatMonthDay(weekDay, locale)} ·{' '}
+              {selectedEvents.length > 0 ? t('week.dayCount', { count: selectedEvents.length }) : t('week.dayBlank')}
+            </h2>
           </div>
         </div>
 
@@ -111,9 +112,9 @@ export function WeekScreen() {
           <Timeline events={selectedEvents} day={weekDay} onEventClick={openEdit} variant="story" />
         ) : (
           <EmptyState
-            title="给这天留一点空白"
-            description="或者，把它留给你们最想一起做的那件事。"
-            actionLabel="安排活动"
+            title={t('week.emptyTitle')}
+            description={t('week.emptyDesc')}
+            actionLabel={t('week.emptyAction')}
             onAction={() => openCreate({ date: weekDay })}
           />
         )}

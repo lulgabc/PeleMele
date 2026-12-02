@@ -1,4 +1,5 @@
 import { formatTime, eventEnd, isToday } from '../lib/dates';
+import { useI18n } from '../lib/i18n';
 import { kindMeta, type FamilyEvent } from '../lib/types';
 import { EventCard } from './EventCard';
 
@@ -13,6 +14,7 @@ export function Timeline({
   onEventClick: (id: string) => void;
   variant?: 'today' | 'story';
 }) {
+  const { t } = useI18n();
   const now = new Date();
   const isCurrentDay = isToday(day, now);
 
@@ -25,7 +27,7 @@ export function Timeline({
         return (
           <div key={event.id} className={`timeline-item ${past ? 'is-past' : ''}`}>
             <div className="timeline-time">
-              {event.allDay ? '全天' : formatTime(event.start)}
+              {event.allDay ? t('common.allDay') : formatTime(event.start)}
               {!event.allDay && <small>{formatTime(event.end)}</small>}
             </div>
             <span className="timeline-dot" style={{ background: kind.color }} aria-hidden="true" />

@@ -4,6 +4,7 @@ import type { CommonWindow, Interval } from './availability';
 import { findCommonWindows, rankWindows } from './availability';
 import { createDemoBusy } from './seed';
 import { eventStart, isEventOnDay } from './dates';
+import { t } from './i18n';
 
 export function activeMembers(state: AppState): Member[] {
   return state.members.filter((member) => !member.deletedAt);
@@ -22,7 +23,7 @@ export function parents(state: AppState): Member[] {
 }
 
 export function memberName(state: AppState, id: string): string {
-  return activeMembers(state).find((member) => member.id === id)?.name ?? '家人';
+  return activeMembers(state).find((member) => member.id === id)?.name ?? t('common.memberFallback');
 }
 
 export function eventsForDay(state: AppState, day: Date): FamilyEvent[] {
@@ -99,7 +100,9 @@ export function buildBusyMap(
       const end = parseISO(block.end).getTime();
       return end > from && start < to;
     });
-    const hasGoogle = googleBlocks.length > 0 || Boolean(state.google.busyMeta[memberId]);
+    const meta = state.google.busyMeta[memberId];
+    const isCleared = Boolean(meta?.clearedAt);
+    const hasGoogle = !isCleared && (googleBlocks.length > 0 || Boolean(meta));
     if (hasGoogle) {
       blocks.push(...googleBlocks);
       sourceByMember[memberId] = 'google';

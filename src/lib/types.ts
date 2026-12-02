@@ -45,6 +45,7 @@ export interface BusyMeta {
   updatedAt: string;
   rangeStart: string;
   rangeEnd: string;
+  clearedAt?: string | null;
 }
 
 export interface GoogleConfig {

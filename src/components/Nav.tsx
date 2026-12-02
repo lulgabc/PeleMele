@@ -1,29 +1,31 @@
 import { Flower2, HeartHandshake, Plus, Settings2, Sun, Waves } from 'lucide-react';
+import { useI18n, type MessageKey } from '../lib/i18n';
 import { activeMembers } from '../lib/selectors';
 import { useFamily } from '../state/FamilyContext';
 import { useUI, type View } from '../state/UIContext';
 import { AvatarStack } from './Avatar';
 import { BrandLockup } from './Brand';
 
-const NAV: Array<{ id: View; label: string; icon: typeof Sun }> = [
-  { id: 'today', label: '今天', icon: Sun },
-  { id: 'week', label: '节奏', icon: Waves },
-  { id: 'month', label: '花园', icon: Flower2 },
-  { id: 'together', label: '合拍', icon: HeartHandshake },
+const NAV: Array<{ id: View; labelKey: MessageKey; icon: typeof Sun }> = [
+  { id: 'today', labelKey: 'nav.today', icon: Sun },
+  { id: 'week', labelKey: 'nav.week', icon: Waves },
+  { id: 'month', labelKey: 'nav.month', icon: Flower2 },
+  { id: 'together', labelKey: 'nav.together', icon: HeartHandshake },
 ];
 
 export function TopBar() {
   const { state } = useFamily();
   const { go, view } = useUI();
+  const { t } = useI18n();
   const members = activeMembers(state);
 
   return (
     <header className="topbar">
-      <button type="button" className="brand-button" onClick={() => go('today')} aria-label="回到今天">
+      <button type="button" className="brand-button" onClick={() => go('today')} aria-label={t('nav.backToday')}>
         <BrandLockup />
       </button>
 
-      <nav className="topnav" aria-label="主导航">
+      <nav className="topnav" aria-label={t('nav.mainAria')}>
         {NAV.map((item) => {
           const Icon = item.icon;
           return (
@@ -35,7 +37,7 @@ export function TopBar() {
               aria-current={view === item.id ? 'page' : undefined}
             >
               <Icon size={16} strokeWidth={2.3} />
-              {item.label}
+              {t(item.labelKey)}
             </button>
           );
         })}
@@ -47,7 +49,7 @@ export function TopBar() {
           type="button"
           className="icon-button settings-button"
           onClick={() => go('settings')}
-          aria-label="打开设置"
+          aria-label={t('nav.openSettings')}
         >
           <Settings2 size={19} strokeWidth={2.2} />
         </button>
@@ -58,6 +60,7 @@ export function TopBar() {
 
 export function Dock() {
   const { view, go, openCreate, weekDay, monthAnchor } = useUI();
+  const { t } = useI18n();
   if (view === 'settings') return null;
 
   const today = new Date();
@@ -84,13 +87,13 @@ export function Dock() {
         <span className="dock-icon">
           <Icon size={21} strokeWidth={active ? 2.5 : 2.1} />
         </span>
-        <span className="dock-label">{item.label}</span>
+        <span className="dock-label">{t(item.labelKey)}</span>
       </button>
     );
   };
 
   return (
-    <nav className="dock" aria-label="底部导航">
+    <nav className="dock" aria-label={t('nav.dockAria')}>
       {NAV.slice(0, 2).map(renderItem)}
       <button
         type="button"
@@ -98,7 +101,7 @@ export function Dock() {
         onClick={() => {
           openCreate({ date: addDate });
         }}
-        aria-label="添加活动"
+        aria-label={t('nav.addEvent')}
       >
         <Plus size={22} strokeWidth={2.7} />
       </button>

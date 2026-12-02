@@ -1,4 +1,5 @@
 import type { AppState } from './types';
+import { t } from './i18n';
 import { mergeStates } from './reducer';
 
 export interface SyncConfig {
@@ -51,13 +52,13 @@ export function validateSyncConfig(config: SyncConfig): string | null {
   try {
     parsed = new URL(normalizeSyncUrl(config.url));
   } catch {
-    return '同步服务地址需要是完整的 http(s) 地址';
+    return t('err.sync.invalidUrl');
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '同步服务地址需要是 http 或 https';
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return t('err.sync.invalidProtocol');
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{2,47}$/.test(config.room)) {
-    return '家庭码需要 3–48 位字母、数字、- 或 _';
+    return t('err.sync.invalidRoom');
   }
-  if (config.key.length < 6) return '家庭密钥至少 6 位';
+  if (config.key.length < 6) return t('err.sync.shortKey');
   return null;
 }
 
@@ -78,9 +79,9 @@ export interface RemoteRoom {
 async function parseError(response: Response): Promise<string> {
   try {
     const payload = (await response.json()) as { message?: string; error?: string };
-    return payload.message ?? payload.error ?? `同步服务返回 ${response.status}`;
+    return payload.message ?? payload.error ?? t('err.sync.httpStatus', { status: response.status });
   } catch {
-    return `同步服务返回 ${response.status}`;
+    return t('err.sync.httpStatus', { status: response.status });
   }
 }
 
@@ -94,16 +95,16 @@ export async function pullRoom(config: SyncConfig): Promise<RemoteRoom | null> {
   try {
     response = await fetch(roomUrl(config), { headers: headers(config) });
   } catch {
-    throw new Error('无法连接同步服务，请检查地址和网络');
+    throw new Error(t('err.sync.connectFailed'));
   }
   if (response.status === 404) return null;
   if (response.status === 401 || response.status === 403) {
-    throw new Error('家庭密钥不对');
+    throw new Error(t('err.sync.badKey'));
   }
   if (!response.ok) throw new Error(await parseError(response));
   const payload = (await response.json()) as RemoteRoom;
   if (!payload || typeof payload.revision !== 'number' || !payload.state) {
-    throw new Error('同步服务返回了无法识别的数据');
+    throw new Error(t('err.sync.badPayload'));
   }
   return payload;
 }
@@ -130,15 +131,15 @@ async function pushRoom(
       body: JSON.stringify({ baseRevision, state }),
     });
   } catch {
-    throw new Error('无法连接同步服务，请检查地址和网络');
+    throw new Error(t('err.sync.connectFailed'));
   }
 
   if (response.status === 409) {
     const payload = (await response.json()) as RemoteRoom & { error?: string; message?: string };
     if (payload.state && typeof payload.revision === 'number') return { conflict: payload };
-    throw new Error(payload.message ?? '同步冲突，请重试');
+    throw new Error(payload.message ?? t('err.sync.conflictRetry'));
   }
-  if (response.status === 401 || response.status === 403) throw new Error('家庭密钥不对');
+  if (response.status === 401 || response.status === 403) throw new Error(t('err.sync.badKey'));
   if (!response.ok) throw new Error(await parseError(response));
   return (await response.json()) as PushResult;
 }
@@ -148,6 +149,19 @@ export interface SyncResult {
   revision: number;
   created: boolean;
   remoteChanged: boolean;
+}
+
+export function sanitizeForSync(state: AppState): AppState {
+  return {
+    ...state,
+    google: {
+      ...state.google,
+      connectedMemberId: null,
+      account: null,
+      accountName: null,
+      accountPicture: null,
+    },
+  };
 }
 
 export async function syncNow(config: SyncConfig, localState: AppState): Promise<SyncResult> {
@@ -160,7 +174,7 @@ export async function syncNow(config: SyncConfig, localState: AppState): Promise
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const remote = await pullRoom(config);
     if (!remote) {
-      const pushed = await pushRoom(config, 0, working);
+      const pushed = await pushRoom(config, 0, sanitizeForSync(working));
       if ('conflict' in pushed) {
         working = mergeStates(working, pushed.conflict.state);
         continue;
@@ -169,13 +183,15 @@ export async function syncNow(config: SyncConfig, localState: AppState): Promise
     }
 
     const merged = mergeStates(working, remote.state);
-    const remoteChanged = JSON.stringify(merged) !== JSON.stringify(remote.state);
+    const mergedForSync = sanitizeForSync(merged);
+    const remoteForSync = sanitizeForSync(remote.state);
+    const remoteChanged = JSON.stringify(mergedForSync) !== JSON.stringify(remoteForSync);
     const localChanged = JSON.stringify(merged) !== JSON.stringify(working);
     if (!remoteChanged) {
       return { state: merged, revision: remote.revision, created, remoteChanged: localChanged };
     }
 
-    const pushed = await pushRoom(config, remote.revision, merged);
+    const pushed = await pushRoom(config, remote.revision, mergedForSync);
     if ('conflict' in pushed) {
       working = mergeStates(merged, pushed.conflict.state);
       continue;
@@ -183,5 +199,5 @@ export async function syncNow(config: SyncConfig, localState: AppState): Promise
     return { state: merged, revision: pushed.revision, created, remoteChanged };
   }
 
-  throw new Error('同步冲突次数太多，请稍后再试');
+  throw new Error(t('err.sync.tooManyConflicts'));
 }

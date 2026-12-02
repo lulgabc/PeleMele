@@ -1,3 +1,4 @@
+import { t, type Locale } from './i18n';
 import { createSeedState } from './seed';
 import { SKINS } from './themes';
 import type { AppState, BusyBlock, CustomTheme, EventKind, FamilyEvent, GoogleConfig, Member } from './types';
@@ -18,7 +19,7 @@ function validMembers(input: unknown): Member[] {
     .filter(isRecord)
     .map((raw) => ({
       id: str(raw.id),
-      name: str(raw.name, '家人'),
+      name: str(raw.name, t('common.memberFallback')),
       role: raw.role === 'child' ? ('child' as const) : ('parent' as const),
       color: str(raw.color, '#FF6B57'),
       emoji: str(raw.emoji, '🙂'),
@@ -37,7 +38,7 @@ function validEvents(input: unknown): FamilyEvent[] {
     .filter(isRecord)
     .map((raw) => ({
       id: str(raw.id),
-      title: str(raw.title, '家庭活动'),
+      title: str(raw.title, t('common.eventFallback')),
       kind: KINDS.includes(raw.kind as EventKind) ? (raw.kind as EventKind) : 'other',
       sticker: typeof raw.sticker === 'string' && raw.sticker.trim() ? raw.sticker.slice(0, 16) : undefined,
       start: str(raw.start),
@@ -104,6 +105,10 @@ export function coerceState(input: unknown, base = createSeedState()): AppState 
                 updatedAt: str((meta as Record<string, unknown>).updatedAt),
                 rangeStart: str((meta as Record<string, unknown>).rangeStart),
                 rangeEnd: str((meta as Record<string, unknown>).rangeEnd),
+                clearedAt:
+                  typeof (meta as Record<string, unknown>).clearedAt === 'string'
+                    ? ((meta as Record<string, unknown>).clearedAt as string)
+                    : null,
               },
             ]),
         )
@@ -131,14 +136,14 @@ export function coerceState(input: unknown, base = createSeedState()): AppState 
   };
 }
 
-export function loadState(): AppState {
-  if (typeof window === 'undefined') return createSeedState();
+export function loadState(locale?: Locale): AppState {
+  if (typeof window === 'undefined') return createSeedState(new Date(), locale);
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createSeedState();
-    return coerceState(JSON.parse(raw));
+    if (!raw) return createSeedState(new Date(), locale);
+    return coerceState(JSON.parse(raw), createSeedState(new Date(), locale));
   } catch {
-    return createSeedState();
+    return createSeedState(new Date(), locale);
   }
 }
 
@@ -159,10 +164,10 @@ export function parseStateFile(raw: string): AppState {
   const parsed = JSON.parse(raw) as unknown;
   const payload = isRecord(parsed) && isRecord(parsed.state) ? parsed.state : parsed;
   if (!isRecord(payload) || !Array.isArray(payload.members) || !Array.isArray(payload.events)) {
-    throw new Error('这不是有效的 PeleMele 备份文件');
+    throw new Error(t('err.storage.invalidBackup'));
   }
   const state = coerceState(payload);
-  if (state.members.length === 0) throw new Error('备份里没有家庭成员');
+  if (state.members.length === 0) throw new Error(t('err.storage.emptyMembers'));
   return state;
 }
 

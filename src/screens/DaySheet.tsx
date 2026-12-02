@@ -1,6 +1,7 @@
 import { CalendarPlus, Waves } from 'lucide-react';
 import { eventsForDay } from '../lib/selectors';
-import { formatMonthDay, weekdayIndex, WEEKDAY_FULL } from '../lib/dates';
+import { formatMonthDay, weekdayFull, weekdayIndex } from '../lib/dates';
+import { useI18n } from '../lib/i18n';
 import { useFamily } from '../state/FamilyContext';
 import { useUI } from '../state/UIContext';
 import { EventCard } from '../components/EventCard';
@@ -9,6 +10,7 @@ import { Sheet } from '../components/Sheet';
 export function DaySheet() {
   const { state } = useFamily();
   const { daySheet, closeDay, openCreate, openEdit, selectWeekDay, go, toast } = useUI();
+  const { locale, t } = useI18n();
   if (!daySheet) return null;
   const events = eventsForDay(state, daySheet);
 
@@ -16,8 +18,8 @@ export function DaySheet() {
     <Sheet
       open
       onClose={closeDay}
-      title={`${formatMonthDay(daySheet)} · ${WEEKDAY_FULL[weekdayIndex(daySheet)]}`}
-      eyebrow="DAY STORY"
+      title={`${formatMonthDay(daySheet, locale)} · ${weekdayFull(weekdayIndex(daySheet), locale)}`}
+      eyebrow={t('day.eyebrow')}
       size="md"
     >
       <div className="day-sheet-actions">
@@ -29,7 +31,7 @@ export function DaySheet() {
             openCreate({ date: daySheet });
           }}
         >
-          <CalendarPlus size={16} strokeWidth={2.5} /> 安排活动
+          <CalendarPlus size={16} strokeWidth={2.5} /> {t('day.add')}
         </button>
         <button
           type="button"
@@ -38,10 +40,10 @@ export function DaySheet() {
             selectWeekDay(daySheet);
             go('week');
             closeDay();
-            toast('已跳到这一周', 'info');
+            toast(t('day.jumpedToast'), 'info');
           }}
         >
-          <Waves size={16} strokeWidth={2.2} /> 在节奏里看
+          <Waves size={16} strokeWidth={2.2} /> {t('day.viewInWeek')}
         </button>
       </div>
 
@@ -62,7 +64,7 @@ export function DaySheet() {
       ) : (
         <div className="day-sheet-empty">
           <span aria-hidden="true">🌿</span>
-          <p>这一天还没有安排。给家人留一点空白，也很好。</p>
+          <p>{t('day.empty')}</p>
         </div>
       )}
     </Sheet>

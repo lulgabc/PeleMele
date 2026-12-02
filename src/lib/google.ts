@@ -1,4 +1,5 @@
 import type { BusyBlock } from './types';
+import { t } from './i18n';
 
 export const GOOGLE_SCOPES =
   'openid email profile https://www.googleapis.com/auth/calendar.freebusy';
@@ -59,23 +60,23 @@ export interface GoogleToken {
 let gisPromise: Promise<void> | null = null;
 
 export function loadGis(): Promise<void> {
-  if (typeof window === 'undefined') return Promise.reject(new Error('当前环境不支持 Google 登录'));
+  if (typeof window === 'undefined') return Promise.reject(new Error(t('err.google.envUnsupported')));
   if (window.google?.accounts?.oauth2) return Promise.resolve();
   if (gisPromise) return gisPromise;
 
   const promise = new Promise<void>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>('script[data-pelemele-gis]');
     const script = existing ?? document.createElement('script');
-    const timer = window.setTimeout(() => reject(new Error('Google 登录脚本加载超时，请检查网络')), 12_000);
+    const timer = window.setTimeout(() => reject(new Error(t('err.google.scriptTimeout'))), 12_000);
 
     const done = () => {
       window.clearTimeout(timer);
       if (window.google?.accounts?.oauth2) resolve();
-      else reject(new Error('Google 登录脚本不可用，请检查网络或广告拦截插件'));
+      else reject(new Error(t('err.google.scriptUnavailable')));
     };
     const fail = () => {
       window.clearTimeout(timer);
-      reject(new Error('无法加载 Google 登录脚本，请检查网络'));
+      reject(new Error(t('err.google.scriptLoadFail')));
     };
 
     if (existing) {
@@ -152,10 +153,10 @@ export async function requestGoogleToken(
   clientId: string,
   options: RequestGoogleTokenOptions = {},
 ): Promise<GoogleToken> {
-  if (!clientId.trim()) throw new Error('请先填写 Google OAuth Client ID');
+  if (!clientId.trim()) throw new Error(t('err.google.missingClientId'));
   if (!window.google?.accounts?.oauth2) await loadGis();
   const oauth2 = window.google?.accounts?.oauth2;
-  if (!oauth2) throw new Error('Google 登录不可用');
+  if (!oauth2) throw new Error(t('err.google.unavailable'));
 
   return new Promise<GoogleToken>((resolve, reject) => {
     let settled = false;
@@ -166,9 +167,9 @@ export async function requestGoogleToken(
       error_callback: (error) => {
         if (settled) return;
         settled = true;
-        if (error?.type === 'popup_closed') reject(new Error('登录窗口被关闭了'));
-        else if (error?.type === 'popup_failed_to_open') reject(new Error('登录窗口被拦截，请允许弹窗后重试'));
-        else reject(new Error(error?.message ?? 'Google 授权没有完成'));
+        if (error?.type === 'popup_closed') reject(new Error(t('err.google.popupClosed')));
+        else if (error?.type === 'popup_failed_to_open') reject(new Error(t('err.google.popupBlocked')));
+        else reject(new Error(error?.message ?? t('err.google.authIncomplete')));
       },
       ux_mode: 'popup',
     });
@@ -177,11 +178,11 @@ export async function requestGoogleToken(
       if (settled) return;
       settled = true;
       if (response.error || !response.access_token) {
-        reject(new Error(response.error_description ?? response.error ?? 'Google 授权没有完成'));
+        reject(new Error(response.error_description ?? response.error ?? t('err.google.authIncomplete')));
         return;
       }
       if (!response.scope?.includes('calendar.freebusy')) {
-        reject(new Error('没有获得 Google 日历空闲权限，请重新授权'));
+        reject(new Error(t('err.google.missingFreeBusyScope')));
         return;
       }
       resolve(storeToken(response.access_token, Number(response.expires_in ?? 3600), response.scope));
@@ -203,16 +204,16 @@ export async function fetchGoogleAccount(accessToken: string): Promise<GoogleAcc
       },
     });
   } catch {
-    throw new Error('无法读取 Google 账户信息，请检查网络');
+    throw new Error(t('err.google.userInfoNetwork'));
   }
-  if (response.status === 401) throw new Error('Google 登录已过期，请重新登录');
-  if (!response.ok) throw new Error(`Google 账户信息读取失败（${response.status}）`);
+  if (response.status === 401) throw new Error(t('err.google.sessionExpired'));
+  if (!response.ok) throw new Error(t('err.google.userInfoFailed', { status: response.status }));
   const payload = (await response.json()) as {
     email?: string;
     name?: string;
     picture?: string;
   };
-  if (!payload.email) throw new Error('Google 账户没有返回邮箱');
+  if (!payload.email) throw new Error(t('err.google.noEmail'));
   return {
     email: payload.email,
     name: payload.name ?? '',
@@ -251,7 +252,7 @@ export async function fetchGoogleBusy(
   timeMax: Date,
 ): Promise<BusyBlock[]> {
   const validItems = items.filter((item) => item.calendarId.trim());
-  if (validItems.length === 0) throw new Error('还没有设置要同步的 Google 日历');
+  if (validItems.length === 0) throw new Error(t('err.google.noCalendars'));
 
   let response: Response;
   try {
@@ -268,12 +269,12 @@ export async function fetchGoogleBusy(
       }),
     });
   } catch {
-    throw new Error('无法连接 Google 日历，请检查网络');
+    throw new Error(t('err.google.connectFailed'));
   }
 
-  if (response.status === 401) throw new Error('Google 授权已过期，请重新连接');
-  if (response.status === 403) throw new Error('Google 拒绝了这次请求，请重新授权或检查日历权限');
-  if (!response.ok) throw new Error(`Google 日历返回 ${response.status}，请稍后再试`);
+  if (response.status === 401) throw new Error(t('err.google.tokenExpired'));
+  if (response.status === 403) throw new Error(t('err.google.forbidden'));
+  if (!response.ok) throw new Error(t('err.google.httpStatus', { status: response.status }));
 
   const payload = (await response.json()) as FreeBusyResponse;
   const blocks: BusyBlock[] = [];
@@ -299,7 +300,7 @@ export async function fetchGoogleBusy(
   }
 
   if (calendarErrors > 0 && blocks.length === 0) {
-    throw new Error('没有读到空闲信息：请确认日历 ID 正确，并且账号有访问权限');
+    throw new Error(t('err.google.noFreeBusyData'));
   }
   return blocks;
 }
